@@ -80,6 +80,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
     enabled: z.boolean(),
     usageRefreshIntervalMinutes: z.number({ error: 'upstreams.editor.usageRefresh.invalid' }).int('upstreams.editor.usageRefresh.invalid').nonnegative('upstreams.editor.usageRefresh.invalid'),
     hue: z.number(),
+    maxConcurrentRequests: z.number().int().positive().nullable(),
     proxyFallbackList: z.any(),
     modelPrefix: z.any(),
     disabledPublicModelIds: z.array(z.string()),

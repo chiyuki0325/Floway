@@ -10,6 +10,7 @@ import {
 import { MODEL_CATALOG_REVISION } from '@floway-dev/gateway-catalog';
 import type { StoredUpstreamRecord } from '@floway-dev/gateway-repo';
 import { seedModelsCache, saveUpstreamForTest, TEST_PROXY_DIAL_BACKOFF_POLICY } from '@floway-dev/gateway-repo/testing';
+import { acquireUpstreamConcurrency } from '@floway-dev/gateway-runtime';
 import { flushBackground } from '@floway-dev/gateway-runtime/testing';
 import { assertEquals, jsonResponse, withMockedFetch } from '@floway-dev/test-utils';
 import type { UpstreamRecord } from '@floway-dev/upstream';
@@ -356,4 +357,50 @@ test('DELETE /api/upstreams cascades to that upstream\'s proxy backoff rows', as
   const remaining = await repo.proxyBackoffs.listAll();
   assertEquals(remaining.length, 1);
   assertEquals(remaining[0]!.upstreamId, kept.id);
+});
+
+test('POST and PATCH /api/upstreams persist max_concurrent_requests', async () => {
+  const { repo, adminSession } = await setupAppTest({ upstream: null });
+  const create = await requestApp('/api/upstreams', authed(adminSession, createBody({ max_concurrent_requests: 2 })));
+  assertEquals(create.status, 201);
+  const created = (await create.json()) as JsonObject;
+  assertEquals(created.max_concurrent_requests, 2);
+  assertEquals((await repo.upstreams.getById(created.id))?.maxConcurrentRequests, 2);
+
+  const patch = await requestApp(`/api/upstreams/${created.id}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      'x-floway-session': adminSession,
+    },
+    body: JSON.stringify({ max_concurrent_requests: null }),
+  });
+  assertEquals(patch.status, 200);
+  assertEquals(((await patch.json()) as JsonObject).max_concurrent_requests, null);
+  assertEquals((await repo.upstreams.getById(created.id))?.maxConcurrentRequests, null);
+
+  const invalid = await requestApp('/api/upstreams', authed(adminSession, createBody({ max_concurrent_requests: 0 })));
+  assertEquals(invalid.status, 400);
+});
+
+test('GET /api/upstreams/concurrency reports configured limits and live counts', async () => {
+  const { adminSession, upstream } = await setupAppTest({
+    upstream: buildMockUpstreamRecord({ maxConcurrentRequests: 2 }),
+  });
+  const lease = await acquireUpstreamConcurrency({ upstreamId: upstream.id, maxConcurrentRequests: 2 });
+  try {
+    const response = await requestApp('/api/upstreams/concurrency', {
+      headers: { 'x-floway-session': adminSession },
+    });
+    assertEquals(response.status, 200);
+    const rows = (await response.json()) as JsonObject[];
+    assertEquals(rows.find(row => row.upstream_id === upstream.id), {
+      upstream_id: upstream.id,
+      max_concurrent_requests: 2,
+      active_requests: 1,
+      queued_requests: 0,
+    });
+  } finally {
+    lease.release();
+  }
 });

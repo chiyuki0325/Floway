@@ -194,6 +194,8 @@ export const modelPrefixSchema = z.object({
 // two names.
 export const upstreamHueSchema = z.number().int().min(0).max(UPSTREAM_HUE_DEGREES - 1);
 
+export const upstreamMaxConcurrentRequestsSchema = z.number().int().positive().nullable();
+
 export const upstreamBaseFields = {
   name: z.string().min(1),
   enabled: z.boolean().exactOptional(),
@@ -204,6 +206,7 @@ export const upstreamBaseFields = {
   proxy_fallback_list: proxyFallbackListSchema.exactOptional(),
   model_prefix: modelPrefixSchema.exactOptional(),
   hue: upstreamHueSchema,
+  max_concurrent_requests: upstreamMaxConcurrentRequestsSchema.exactOptional(),
 };
 
 // Shared envelope for the record-body action contract used by every

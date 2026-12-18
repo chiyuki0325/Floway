@@ -1,22 +1,35 @@
 import type { GatewayServices } from '../space.ts';
 import {
+  acquireUpstreamConcurrency,
+  type UpstreamConcurrencyLease,
+} from '@floway-dev/gateway-runtime';
+import {
+  createStream,
   defineBranch,
   dynamic,
+  isStream,
   optional,
   required,
   service,
   type Err,
   type HttpHeaders,
+  type Result,
   type StageScope,
+  type Stream,
 } from '@floway-dev/pipeline';
 import {
+  abortedError,
+  operationOk,
   PROTOCOL_OPS,
   upstreamRegistry,
   type OperationError,
+  type OperationStreamError,
   type ProtocolError,
   type ProtocolOp,
   type ProtocolOperationResult,
   type ProtocolOpMap,
+  type ProtocolResponse,
+  type ProtocolStreamEvent,
   type UpstreamModel,
   type UpstreamPipeline,
   type UpstreamServices,
@@ -108,27 +121,105 @@ export const createDispatchUpstreamStage = <Op extends ProtocolOp>(
       },
     }),
     execute: async (req, scope) => {
-      if (testOverrides !== null) {
-        const handler = testOverrides.get(req.upstream.kind)?.[op] as
-          | UpstreamDispatchTestHandler<Op>
-          | undefined;
-        if (handler === undefined) {
+      const dispatch = async (): Promise<UpstreamDispatchTestResponse<Op>> => {
+        if (testOverrides !== null) {
+          const handler = testOverrides.get(req.upstream.kind)?.[op] as
+            | UpstreamDispatchTestHandler<Op>
+            | undefined;
+          if (handler === undefined) {
+            return { response: options.unsupportedUpstreamError(req.upstream.kind) };
+          }
+          const res = await handler(req as UpstreamDispatchTestRequest<Op>, scope);
+          if (!res.response.ok) {
+            scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
+          }
+          return res;
+        }
+        const target = scope.to[req.upstream.kind];
+        if (target === undefined) {
           return { response: options.unsupportedUpstreamError(req.upstream.kind) };
         }
-        const res = await handler(req as UpstreamDispatchTestRequest<Op>, scope);
+        const res = await target(req);
         if (!res.response.ok) {
           scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
         }
         return res;
+      };
+
+      const upstreamId = req.upstream.id;
+      const limit = req.upstream.maxConcurrentRequests ?? null;
+      const tracker = scope.services.upstreamConcurrency;
+      // A nested sub-request already holds this upstream's slot through its
+      // ancestor; queueing it again would deadlock when the limit is 1.
+      if (limit === null || tracker.held.has(upstreamId)) return await dispatch();
+
+      let observedActive = 0;
+      let observedQueued = 0;
+      let lease: UpstreamConcurrencyLease;
+      try {
+        lease = await acquireUpstreamConcurrency({
+          upstreamId,
+          maxConcurrentRequests: limit,
+          signal: scope.signal,
+          onObservation: (active, queued) => {
+            observedActive = active;
+            observedQueued = queued;
+          },
+        });
+      } catch (error) {
+        if (scope.signal.aborted) return { response: abortedError(scope.signal) };
+        throw error;
       }
-      const target = scope.to[req.upstream.kind];
-      if (target === undefined) {
-        return { response: options.unsupportedUpstreamError(req.upstream.kind) };
+      tracker.held.add(upstreamId);
+      const waitMs = lease.waitMs;
+      scope.detach(async services => {
+        await services.gatewayRepo.upstreamConcurrency.record({
+          upstreamId,
+          limit,
+          active: observedActive,
+          queued: observedQueued,
+          waitMs,
+          at: Date.now(),
+        });
+      });
+
+      let released = false;
+      const release = (): void => {
+        if (released) return;
+        released = true;
+        tracker.held.delete(upstreamId);
+        lease.release();
+      };
+
+      try {
+        const res = await dispatch();
+        if (!res.response.ok) {
+          release();
+          return res;
+        }
+        const { head, body } = res.response.value;
+        if (!isStream(body)) {
+          release();
+          return res;
+        }
+        const stream = body as Stream<ProtocolStreamEvent<Op>, OperationStreamError>;
+        const wrapped = createStream<Result<ProtocolStreamEvent<Op>, OperationStreamError>>(
+          scope,
+          producer => (async function* () {
+            const reader = producer.open(stream);
+            try {
+              for await (const item of reader) yield item;
+            } finally {
+              reader.discard();
+              release();
+            }
+          })(),
+          { moveResources: [stream], onDisposeUnopened: release },
+        );
+        return { ...res, response: operationOk(head, wrapped as ProtocolResponse<Op>) };
+      } catch (error) {
+        release();
+        throw error;
       }
-      const res = await target(req);
-      if (!res.response.ok) {
-        scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
-      }
-      return res;
     },
   }).to(() => buildUpstreamTargetsForOp(op));

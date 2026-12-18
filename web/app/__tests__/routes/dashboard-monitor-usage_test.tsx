@@ -27,6 +27,8 @@ const usageRecord = { bucket, group: 'gpt-5', requests: 1, metrics: { input_toke
 const loaderData = {
   loadOverview: createUsageOverviewLoader(),
   currentUserId: '1',
+  isAdmin: false,
+  concurrency: null,
   error: null,
   loadedAt,
   search: { records: [], keys: [] },

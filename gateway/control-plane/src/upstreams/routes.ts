@@ -166,6 +166,7 @@ interface CreateUpstreamBodyFields {
   proxy_fallback_list?: ProxyFallbackEntry[];
   model_prefix?: ModelPrefixConfig | null;
   hue: number;
+  max_concurrent_requests?: number | null;
   config: unknown;
   manual_models?: unknown;
   state?: unknown;
@@ -472,6 +473,7 @@ export const createUpstreamRouteHandlers = <Registrations extends readonly AnyUp
       proxyFallbackList,
       modelPrefix,
       hue: body.hue,
+      maxConcurrentRequests: body.max_concurrent_requests ?? null,
       config: body.config,
       state: validatedState,
     };
@@ -555,6 +557,7 @@ export const createUpstreamRouteHandlers = <Registrations extends readonly AnyUp
       proxyFallbackList: existing.proxyFallbackList,
       modelPrefix: existing.modelPrefix,
       hue: existing.hue,
+      maxConcurrentRequests: existing.maxConcurrentRequests ?? null,
     };
     if (body.name !== undefined) next = { ...next, name: body.name };
     if (body.enabled !== undefined) next = { ...next, enabled: body.enabled };
@@ -573,6 +576,9 @@ export const createUpstreamRouteHandlers = <Registrations extends readonly AnyUp
       next = { ...next, modelPrefix: result.value };
     }
     if (body.hue !== undefined) next = { ...next, hue: body.hue };
+    if (body.max_concurrent_requests !== undefined) {
+      next = { ...next, maxConcurrentRequests: body.max_concurrent_requests };
+    }
 
     let nextManualModels: UpstreamModelConfig[] | undefined;
     if (body.manual_models !== undefined && supportsManualModels(existing.kind)) {

@@ -54,6 +54,9 @@ export interface UpstreamRecord {
   // upstream carries its own; the dashboard derives the whole badge from it.
   // Wire validation lives in the control-plane Zod schema.
   hue: number;
+  // Maximum number of upstream requests that may run concurrently through this
+  // upstream. `null` (or omitted) leaves the upstream unthrottled.
+  maxConcurrentRequests?: number | null;
 }
 
 // Data-plane projection of an upstream record carrying only the immutable
@@ -66,6 +69,7 @@ export interface UpstreamSnapshot {
   readonly version: number;
   readonly config: unknown;
   readonly proxyFallbackList: readonly ProxyFallbackEntry[];
+  readonly maxConcurrentRequests?: number | null;
 }
 
 export const toUpstreamSnapshot = (
@@ -76,6 +80,7 @@ export const toUpstreamSnapshot = (
   version: record.version,
   config: record.config,
   proxyFallbackList: record.proxyFallbackList,
+  maxConcurrentRequests: record.maxConcurrentRequests ?? null,
 });
 
 export const createSnapshotConfigReader = <T>(

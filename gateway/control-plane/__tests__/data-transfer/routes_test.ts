@@ -394,7 +394,7 @@ test('import replace writes upstreams and clears replaced collections', async ()
   assertEquals(restoredKey, KEY_B);
   const restoredUpstreams = await repo.upstreams.list();
   assertEquals(restoredUpstreams.map(({ modelsCache: _modelsCache, ...rest }) => rest), [
-    (({ modelsCache: _modelsCache, ...rest }) => ({ ...rest, sortOrder: 0 }))(AZURE_UPSTREAM),
+    (({ modelsCache: _modelsCache, ...rest }) => ({ ...rest, sortOrder: 0, maxConcurrentRequests: null }))(AZURE_UPSTREAM),
   ]);
   assertEquals(typeof restoredUpstreams[0]?.modelsCache.fetchedAt, 'number');
   assertEquals(await repo.upstreamModels.listManualModels(AZURE_UPSTREAM.id), AZURE_MANUAL_MODELS);

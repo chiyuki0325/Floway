@@ -27,3 +27,19 @@ export interface MonitoringOverviewSnapshot<Bucket> {
   upstreams: Array<{ id: string; name: string; hue: number }>;
   keys: MonitoringKeyMetadata[];
 }
+
+export interface UpstreamConcurrencyOverviewRecord {
+  hour: string;
+  upstream_id: string;
+  limit: number;
+  samples: number;
+  active_average: number;
+  active_max: number;
+  queued_average: number;
+  queued_max: number;
+  wait_ms_average: number;
+}
+
+export interface UpstreamConcurrencyOverviewResponse {
+  records: UpstreamConcurrencyOverviewRecord[];
+}

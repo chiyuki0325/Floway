@@ -136,6 +136,34 @@ export function UpstreamConfigSidebar({
               </Field>
             )} />
           </EditorSection>}
+          <EditorSection
+            title={t('upstreams.editor.sections.concurrency')}
+            description={t('upstreams.editor.concurrency.description')}
+          >
+            <Controller
+              control={control}
+              name="maxConcurrentRequests"
+              render={({ field }) => (
+                <Field
+                  label={t('upstreams.editor.concurrency.label')}
+                  validationMessage={errors.maxConcurrentRequests?.message ? t(errors.maxConcurrentRequests.message) : undefined}
+                  validationState={errors.maxConcurrentRequests ? 'error' : 'none'}
+                >
+                  <Input
+                    aria-label={t('upstreams.editor.concurrency.label')}
+                    min={1}
+                    name={field.name}
+                    onBlur={field.onBlur}
+                    onChange={(_, data) => field.onChange(data.value === '' ? null : Number(data.value))}
+                    readOnly={immutable}
+                    ref={field.ref}
+                    type="number"
+                    value={field.value === null ? '' : String(field.value)}
+                  />
+                </Field>
+              )}
+            />
+          </EditorSection>
           {registration.ApiPathsSection !== undefined && (
             <EditorSection title={t('upstreams.editor.sections.apiPaths')}>
               <ApiPathsSection readOnly={immutable} record={record} />

@@ -32,6 +32,7 @@ export interface UpstreamWebRecordBase {
   proxy_fallback_list: ProxyFallbackEntry[];
   model_prefix: ModelPrefixConfig | null;
   hue: number;
+  max_concurrent_requests?: number | null;
   modelsCache: ModelsCacheStatus;
   config: unknown;
   state: unknown;
@@ -45,6 +46,7 @@ export interface UpstreamEditorValues<TConfig = unknown, TState = unknown> {
   enabled: boolean;
   usageRefreshIntervalMinutes: number;
   hue: number;
+  maxConcurrentRequests: number | null;
   proxyFallbackList: ProxyFallbackEntry[];
   modelPrefix: ModelPrefixConfig | null;
   disabledPublicModelIds: string[];

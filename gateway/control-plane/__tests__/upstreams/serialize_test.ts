@@ -87,6 +87,12 @@ test('serializeUpstreamFull preserves raw config secrets, state, and manual_mode
   assertEquals(localManual.manual_models, manualModels);
 });
 
+test('serializes max_concurrent_requests for records and blueprints', () => {
+  assertEquals(upstreamRecordToJson({ ...baseRecord, maxConcurrentRequests: 4 }).max_concurrent_requests, 4);
+  assertEquals(upstreamRecordToJson(baseRecord).max_concurrent_requests, null);
+  assertEquals(blueprintUpstreamRecord('custom').max_concurrent_requests, null);
+});
+
 test('serializeUpstreamBlueprint omits hue and delegates kind-specific defaults', () => {
   const hybridBlueprint = blueprintUpstreamRecord('custom');
   assertEquals('hue' in hybridBlueprint, false);

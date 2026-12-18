@@ -88,8 +88,14 @@ export const loadUsagePageData = async (
   loadedAt: number,
   signal: AbortSignal,
   knownVisibleUserIds?: readonly number[],
+  isAdmin = false,
 ) => {
   const { start, end } = dashboardFixedRangeQuery(range, loadedAt);
+  const concurrencyPromise = isAdmin
+    ? callApi(() => api.api['token-usage']['concurrency-overview'].$get({
+        query: { start, end, filter_upstream: filters.upstream },
+      }, { init: { signal } }))
+    : Promise.resolve(null);
   const searchViewFor = (ids: readonly number[] | undefined): SearchUsageView => ids?.some(id => String(id) !== currentUserId)
     ? 'all-by-user'
     : 'self-by-key';
@@ -117,6 +123,7 @@ export const loadUsagePageData = async (
     }
   }
   const searchData = searchResult.error ? null : searchResult.data;
+  const concurrencyResult = await concurrencyPromise;
   if (searchData !== null && (Array.isArray(searchData) || searchData.view !== searchView)) {
     throw new TypeError(`Search usage response does not match the requested ${searchView} view`);
   }
@@ -124,6 +131,7 @@ export const loadUsagePageData = async (
     usage: usageResult.data ?? null,
     search: searchData ? searchUsageForDisplay(searchData) : null,
     upstreams: usageResult.data?.upstreams ?? [],
-    error: usageResult.error ?? searchResult.error ?? null,
+    concurrency: concurrencyResult?.data ?? null,
+    error: usageResult.error ?? searchResult.error ?? concurrencyResult?.error ?? null,
   };
 };

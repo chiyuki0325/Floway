@@ -46,6 +46,7 @@ import type {
   SessionsRepo,
   UpstreamModelsRepo,
   UpstreamRepo,
+  UpstreamConcurrencyRepo,
   UpstreamResponsesStateRepo,
   UsageOverviewQueryOptions,
   UsageRepo,
@@ -54,6 +55,7 @@ import type {
   UserPreferencesRepo,
   UsersRepo,
 } from './types.ts';
+import { SqlUpstreamConcurrencyRepo } from './upstreams/concurrency-sql.ts';
 import { SqlUpstreamMetricsRepo } from './upstreams/metrics-sql.ts';
 import { SqlUpstreamModelsRepo, SqlUpstreamRepo } from './upstreams/models-sql.ts';
 import {
@@ -1925,6 +1927,7 @@ export class SqlRepo implements Repo {
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
+  upstreamConcurrency: UpstreamConcurrencyRepo;
   siteSettings: SiteSettingsRepo;
   clientSettings: ClientSettingsRepo;
   webSearchConfig: WebSearchConfigRepo;
@@ -1990,6 +1993,7 @@ export class SqlRepo implements Repo {
     this.usage = new SqlUsageRepo(db);
     this.webSearchUsage = new SqlWebSearchUsageRepo(db);
     this.performance = new SqlPerformanceRepo(db);
+    this.upstreamConcurrency = new SqlUpstreamConcurrencyRepo(db);
     this.siteSettings = new SqlSiteSettingsRepo(db);
     this.clientSettings = new SqlClientSettingsRepo(db);
     this.webSearchConfig = new SqlWebSearchConfigRepo(db);

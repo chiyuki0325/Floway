@@ -65,6 +65,8 @@ export type {
   StoredUpstreamRecord,
   StoredUpstreamResponsesState,
   UpstreamCatalogFilter,
+  UpstreamConcurrencyObservation,
+  UpstreamConcurrencyRepo,
   UpstreamModelEntry,
   UpstreamModelsCacheState,
   UpstreamModelsWritePayload,

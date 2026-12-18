@@ -56,6 +56,17 @@ test('Custom editor values add one blank ingress row and never serialize it', ()
   expect((previewRecord(record, values).config as CustomRecord['config']).ingressHeadersRules).toEqual(expected);
 });
 
+test('concurrency limit round-trips through editor values and write bodies', () => {
+  const limited = { ...record, max_concurrent_requests: 3 };
+  const values = valuesFromRecord(limited);
+  expect(values.maxConcurrentRequests).toBe(3);
+  expect(previewRecord(limited, values).max_concurrent_requests).toBe(3);
+  expect(createBody(limited, values).max_concurrent_requests).toBe(3);
+  expect(updateBody(limited, values, 'full').max_concurrent_requests).toBe(3);
+  values.maxConcurrentRequests = null;
+  expect(updateBody(limited, values, 'full').max_concurrent_requests).toBeNull();
+});
+
 test('Kimi Code only allows catalog fetch once persisted and preserves connection settings on save', () => {
   const record = upstreamRecord('', { kind: 'kimi-code', config: { region: 'china', apiKey: '' }, state: null });
   const values = valuesFromRecord(record);

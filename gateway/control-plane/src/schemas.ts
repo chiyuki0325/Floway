@@ -42,6 +42,7 @@ import {
   optionOverridesSchema,
   proxyFallbackListSchema,
   upstreamHueSchema,
+  upstreamMaxConcurrentRequestsSchema,
   upstreamModelSchema,
 } from '@floway-dev/upstream-control-plane';
 import { MODEL_KINDS, QUOTA_DISPLAYS } from '@floway-dev/upstream-shared';
@@ -234,6 +235,7 @@ export const updateUpstreamBody = z.object({
   proxy_fallback_list: proxyFallbackListSchema.exactOptional(),
   model_prefix: modelPrefixSchema.exactOptional(),
   hue: upstreamHueSchema.exactOptional(),
+  max_concurrent_requests: upstreamMaxConcurrentRequestsSchema.exactOptional(),
   // Patches only carry field diffs, not per-kind shape validation — the
   // handler dispatches on the existing row's kind through its registered
   // control-plane registration. `z.record(z.unknown())` blocks primitives /
@@ -564,6 +566,12 @@ export const tokenUsageOverviewQuery = z.object({
   filter_user_id: filterValues(filterTokenUsageOverviewUserId),
   group_by: z.enum(['keyId', 'userId', 'model', 'upstream']).exactOptional(),
   cursor: z.string().max(13).exactOptional(),
+});
+
+export const upstreamConcurrencyQuery = z.object({
+  start: z.string().exactOptional(),
+  end: z.string().exactOptional(),
+  filter_upstream: filterValues(z.string()),
 });
 
 const performanceDimension = z.enum(['keyId', 'userId', 'model', 'upstream', 'operation', 'runtimeLocation']).exactOptional();

@@ -270,6 +270,31 @@ export interface WebSearchUsageRepo {
   deleteAll(): Promise<void>;
 }
 
+export interface UpstreamConcurrencyObservation {
+  hour: string;
+  upstreamId: string;
+  limit: number;
+  samples: number;
+  activeSum: number;
+  activeMax: number;
+  queuedSum: number;
+  queuedMax: number;
+  waitMsSum: number;
+}
+
+export interface UpstreamConcurrencyRepo {
+  record(observation: {
+    upstreamId: string;
+    limit: number;
+    active: number;
+    queued: number;
+    waitMs: number;
+    at: number;
+  }): Promise<void>;
+  query(opts: { start: string; end: string; upstreamIds?: readonly string[] }): Promise<UpstreamConcurrencyObservation[]>;
+  deleteBefore(at: number): Promise<void>;
+}
+
 export interface PerformanceRepo {
   // Bumps `requests` + one of {ttftSamplesOk, errorsWithOutput} based on
   // `sample.success`, and adds `sample.ttftMs` to `ttftMsSum` plus one TTFT
@@ -688,6 +713,7 @@ export interface Repo {
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
+  upstreamConcurrency: UpstreamConcurrencyRepo;
   siteSettings: SiteSettingsRepo;
   clientSettings: ClientSettingsRepo;
   webSearchConfig: WebSearchConfigRepo;

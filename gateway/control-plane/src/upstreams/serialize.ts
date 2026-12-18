@@ -33,6 +33,7 @@ const serializeBase = (upstream: UpstreamRecord): SerializedUpstreamRecordBase =
     : { id: entry.id, colos: [...entry.colos] }),
   model_prefix: upstream.modelPrefix === null ? null : cloneValue(upstream.modelPrefix),
   hue: upstream.hue,
+  max_concurrent_requests: upstream.maxConcurrentRequests ?? null,
 });
 
 const blueprintBase = (kind: UpstreamKind): BlueprintUpstreamRecordBase => ({
@@ -48,6 +49,7 @@ const blueprintBase = (kind: UpstreamKind): BlueprintUpstreamRecordBase => ({
   disabled_public_model_ids: [] as string[],
   proxy_fallback_list: [] as ProxyFallbackEntry[],
   model_prefix: null,
+  max_concurrent_requests: null,
 });
 
 export const serializeUpstreamRedacted = <Registrations extends readonly AnyUpstreamControlPlaneRegistration[]>(

@@ -152,11 +152,16 @@ const en = {
         },
         sections: {
           connection: 'Connection and authentication',
+          concurrency: 'Concurrency limit',
           hue: 'Badge color',
           proxy: 'Proxy routing',
           apiPaths: 'API paths',
           prefix: 'Model name prefix',
           disabledModels: 'Disabled models',
+        },
+        concurrency: {
+          label: 'Maximum concurrent upstream requests',
+          description: 'Leave blank for unlimited. A request counts until its response fully ends or is aborted.',
         },
         hue: {
           label: 'Badge color',
@@ -1302,6 +1307,15 @@ const en = {
         },
       },
       usage: {
+        concurrency: {
+          title: 'Upstream concurrency and queue history',
+          empty: 'No queue observations in this range',
+          hour: 'Hour',
+          upstream: 'Upstream',
+          limit: 'Limit',
+          active: 'Active average / max',
+          queued: 'Queued average / max',
+        },
         title: 'Usage',
         empty: 'No usage records in this range',
         callout: {

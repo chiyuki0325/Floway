@@ -149,11 +149,16 @@ const zhHansCN = {
         },
         sections: {
           connection: '连接与认证',
+          concurrency: '并发限制',
           hue: '徽章颜色',
           proxy: '代理路由',
           apiPaths: 'API 路径',
           prefix: '模型名称前缀',
           disabledModels: '禁用的模型',
+        },
+        concurrency: {
+          label: '上游请求最大并发数',
+          description: '留空表示不限流。请求会一直占用名额，直到响应完整结束或中止。',
         },
         hue: {
           label: '徽章颜色',
@@ -1293,6 +1298,15 @@ const zhHansCN = {
         },
       },
       usage: {
+        concurrency: {
+          title: '上游并发与排队历史',
+          empty: '此时间范围内没有排队观测记录',
+          hour: '时间',
+          upstream: '上游',
+          limit: '并发上限',
+          active: '活跃平均 / 最大',
+          queued: '排队平均 / 最大',
+        },
         title: '用量',
         empty: '此时间范围内没有用量记录',
         callout: {

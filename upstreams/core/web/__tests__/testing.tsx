@@ -129,6 +129,7 @@ export const UpstreamConfigSectionHarness = <TRecord extends UpstreamWebRecordBa
     enabled: record.enabled,
     usageRefreshIntervalMinutes: record.usage_refresh_interval_minutes,
     hue: record.hue,
+    maxConcurrentRequests: record.max_concurrent_requests ?? null,
     proxyFallbackList: structuredClone(record.proxy_fallback_list),
     modelPrefix: record.model_prefix ? structuredClone(record.model_prefix) : null,
     disabledPublicModelIds: [...record.disabled_public_model_ids],

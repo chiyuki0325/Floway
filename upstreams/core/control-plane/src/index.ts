@@ -41,6 +41,7 @@ export {
   proxyFallbackListSchema,
   recordOnlyBody,
   upstreamHueSchema,
+  upstreamMaxConcurrentRequestsSchema,
   upstreamModelSchema,
   upstreamRecordEnvelope,
 } from './schemas.ts';

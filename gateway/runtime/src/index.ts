@@ -25,6 +25,14 @@ export { internalErrorResponse } from './middleware/internal-error-response.ts';
 export { getRuntimeInfo, getRuntimeLocation } from './runtime-info.ts';
 export { shortId } from './short-id.ts';
 export {
+  acquireUpstreamConcurrency,
+  createUpstreamConcurrencyTracker,
+  upstreamConcurrencySnapshots,
+  type UpstreamConcurrencyLease,
+  type UpstreamConcurrencySnapshot,
+  type UpstreamConcurrencyTracker,
+} from './upstream-concurrency.ts';
+export {
   initWebSocketUpgradeResolver,
   type WebSocketHandlers,
   type WebSocketSocket,

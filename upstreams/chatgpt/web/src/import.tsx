@@ -45,6 +45,7 @@ const defaultPreviewRecord = (record: ChatGPTRecord, values: UpstreamEditorValue
   enabled: values.enabled,
   usage_refresh_interval_minutes: values.usageRefreshIntervalMinutes,
   hue: values.hue,
+  max_concurrent_requests: values.maxConcurrentRequests,
   config: structuredClone(values.config),
   state: values.state,
   proxy_fallback_list: values.proxyFallbackList,

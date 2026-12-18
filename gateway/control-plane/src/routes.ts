@@ -13,14 +13,16 @@ import { createAlias, deleteAlias, listAliases, updateAlias } from './model-alia
 import { controlPlaneModels } from './models/routes.ts';
 import { performanceOverview } from './performance/routes.ts';
 import { createProxy, deleteProxy, listAllBackoffs, listProxies, listProxyBackoffs, listProxyOptions, resetProxyBackoffs, testProxy, updateProxy } from './proxies/routes.ts';
-import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
+import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, upstreamConcurrencyQuery, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
 import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute } from './search-config/routes.ts';
 import { webSearchUsage } from './search-usage/routes.ts';
 import { saveUpstream } from './shared/save-upstreams.ts';
 import { getSiteSettings, putSiteSettings } from './site-settings/routes.ts';
+import { upstreamConcurrencyOverview } from './token-usage/concurrency.ts';
 import { tokenUsageOverview } from './token-usage/overview.ts';
 import { tokenUsage } from './token-usage/routes.ts';
 import { upstreamMetrics } from './upstream-metrics/routes.ts';
+import { upstreamConcurrencyStatus } from './upstreams/concurrency.ts';
 import { fetchSavedModels } from './upstreams/models.ts';
 import { createUpstreamRouteHandlers } from './upstreams/routes.ts';
 import { changeOwnPassword, createUser, deleteUser, getUserDirectory, listUsers, updateOwnPreferences, updateUser } from './users/routes.ts';
@@ -95,12 +97,14 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
     .delete('/api/keys/:id', deleteKey)
     .get('/api/token-usage', zValidator('query', tokenUsageQuery), tokenUsage)
     .get('/api/token-usage/overview', zValidator('query', tokenUsageOverviewQuery), tokenUsageOverview)
+    .get('/api/token-usage/concurrency-overview', zValidator('query', upstreamConcurrencyQuery), upstreamConcurrencyOverview)
     .get('/api/search-usage', zValidator('query', webSearchUsageQuery), webSearchUsage)
     .get('/api/performance/overview', zValidator('query', performanceQuery), performanceOverview)
     .get('/api/upstream-metrics', zValidator('query', upstreamMetricsQuery), upstreamMetrics)
     .get('/api/models', zValidator('query', modelsQuery), controlPlaneModels)
     .get('/api/upstreams', listUpstreams)
     .get('/api/upstreams/blueprint', adminOnlyMiddleware, getUpstreamBlueprint)
+    .get('/api/upstreams/concurrency', adminOnlyMiddleware, async c => c.json(await upstreamConcurrencyStatus()))
     .post('/api/upstreams/reorder', zValidator('json', reorderUpstreamsBody), reorderUpstreams)
     // Mount literal per-upstream action sub-apps ahead of `/:id` so static
     // vendor paths always win over parameterized routes.

@@ -34,6 +34,7 @@ const defaultValuesFor = (upstream: CustomDashboardUpstreamRecord): CustomFormVa
   enabled: upstream.enabled,
   usageRefreshIntervalMinutes: upstream.usage_refresh_interval_minutes,
   hue: upstream.hue,
+  maxConcurrentRequests: upstream.max_concurrent_requests ?? null,
   proxyFallbackList: structuredClone(upstream.proxy_fallback_list),
   modelPrefix: upstream.model_prefix ? structuredClone(upstream.model_prefix) : null,
   disabledPublicModelIds: [...upstream.disabled_public_model_ids],

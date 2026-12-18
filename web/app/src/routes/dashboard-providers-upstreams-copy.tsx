@@ -34,6 +34,7 @@ const copyableRecord = (source: UpstreamRecord, name: string, hue: number): Upst
     proxy_fallback_list: structuredClone(source.proxy_fallback_list),
     model_prefix: source.model_prefix === null ? null : structuredClone(source.model_prefix),
     hue,
+    max_concurrent_requests: source.max_concurrent_requests ?? null,
     modelsCache: { fetchedAt: null, lastError: null, modelCount: null },
   };
   return upstreamWebRegistry.get(source.kind).cloneForCopy(source, base) as UpstreamRecord;

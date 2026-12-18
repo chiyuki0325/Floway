@@ -148,6 +148,8 @@ export {
 export type {
   MonitoringOverviewScope,
   MonitoringOverviewSnapshot,
+  UpstreamConcurrencyOverviewRecord,
+  UpstreamConcurrencyOverviewResponse,
 } from './monitoring-overview-types.ts';
 export {
   createMetricsBucket,

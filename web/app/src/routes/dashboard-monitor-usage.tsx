@@ -10,6 +10,7 @@ import { MonitoringTimeRange } from '../components/monitoring/time-range';
 import { useMonitoringPolling } from '../components/monitoring/use-poll';
 import { SEARCH_BACKEND_LABEL_KEYS } from '../components/search/backend';
 import { UsageChartSection } from '../components/usage/chart-section';
+import { ConcurrencyPanel } from '../components/usage/concurrency-panel';
 import { createUsageOverviewLoader, loadUsagePageData, type UsageOverviewLoader } from '../components/usage/data';
 import { usageDimensions } from '../components/usage/dimensions';
 import { UsageGrouping } from '../components/usage/grouping';
@@ -28,6 +29,7 @@ import { PageHeader, EmptyStateLine, OutcomeMessageBar, PANEL_STACK_CLASS, Panel
 
 type LoaderData = Awaited<ReturnType<typeof loadUsagePageData>> & {
   currentUserId: string;
+  isAdmin: boolean;
   loadOverview: UsageOverviewLoader;
   loadedAt: number;
   state: UsageUrlState;
@@ -44,9 +46,10 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
   const loadedAt = Date.now();
   const loadOverview = createUsageOverviewLoader();
   return {
-    ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, request.signal),
+    ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, request.signal, undefined, user.isAdmin),
     loadOverview,
     currentUserId: String(user.id),
+    isAdmin: user.isAdmin,
     loadedAt,
     state: { ...parsed, ...scoped },
   };
@@ -67,6 +70,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
   const [usage, setUsage] = useState(loaderData.usage);
   const [search, setSearch] = useState(loaderData.search);
   const [upstreams, setUpstreams] = useState(loaderData.upstreams);
+  const [concurrency, setConcurrency] = useState(loaderData.concurrency);
   const [metric, setMetric] = useState<UsageMetric>(initialState.metric);
   const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(() => new Set(initialState.hidden));
   const [hiddenSearch, setHiddenSearch] = useState<Set<string>>(() => new Set(initialState.hiddenSearch));
@@ -82,7 +86,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
 
   const reload = useCallback(async (signal: AbortSignal, { background, requestedAt }: { background: boolean; requestedAt: number }) => {
     if (!background) setError(null);
-    const next = await loadUsagePageData(loaderData.loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, visibleUserIdsRef.current);
+    const next = await loadUsagePageData(loaderData.loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, visibleUserIdsRef.current, loaderData.isAdmin);
     if (signal.aborted) return false;
     if (next.usage === null) {
       setError(next.error);
@@ -92,9 +96,10 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
     visibleUserIdsRef.current = next.usage.visibleUserIds;
     setSearch(next.search);
     setUpstreams(next.upstreams);
+    setConcurrency(next.concurrency);
     setError(next.error);
     return true;
-  }, [loaderData.loadOverview, loaderData.currentUserId, query]);
+  }, [loaderData.loadOverview, loaderData.currentUserId, loaderData.isAdmin, query]);
 
   const onQueryCommit = useCallback((previous: typeof query, next: typeof query) => {
     if (previous.groupBy !== next.groupBy) setHiddenSeries(new Set());
@@ -192,6 +197,8 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
       <TokenUsageCharts usage={usage} dimensions={availableDimensions} upstreams={upstreams} groupBy={loadedQuery.groupBy} range={loadedQuery.range}
         loadedAt={loadedAt} metric={metric} onMetricChange={setMetric} hidden={hiddenSeries} onHiddenChange={setHiddenSeries} title={null} />
     </Panel>
+
+    {loaderData.isAdmin && <ConcurrencyPanel records={concurrency?.records ?? null} />}
 
     {showSearch && <Panel className="min-w-0">
       {searchChart === null ? <EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine> : (

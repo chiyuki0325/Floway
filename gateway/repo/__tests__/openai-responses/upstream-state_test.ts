@@ -215,6 +215,9 @@ test('migration 0110 backfills custom upstream configs with openaiResponsesReten
   );
 
   rawDb.run(migration0110[1]);
+  for (const [name, sql] of migrationSqlByFilename) {
+    if (name > targetFilename) rawDb.run(sql);
+  }
 
   const repo = new SqlRepo(wrapSqlJsDatabase(rawDb));
   const stored = await repo.upstreams.getById('up_legacy_custom');

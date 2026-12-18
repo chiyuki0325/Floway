@@ -108,3 +108,47 @@ test('/api/token-usage self-by-key returns key metadata sorted by name', async (
   const body = (await response.json()) as { keys: Array<{ id: string; name: string }> };
   assertEquals(body.keys.map(k => k.name), ['alpha', 'Key-2', 'key-10', 'Primary key', 'Zulu']);
 });
+
+test('/api/token-usage/concurrency-overview aggregates hourly observations for admins only', async () => {
+  const { repo, adminSession } = await setupAppTest();
+  await repo.upstreamConcurrency.record({
+    upstreamId: 'up_a',
+    limit: 2,
+    active: 1,
+    queued: 0,
+    waitMs: 0,
+    at: Date.UTC(2026, 3, 30, 10, 15),
+  });
+  await repo.upstreamConcurrency.record({
+    upstreamId: 'up_a',
+    limit: 2,
+    active: 2,
+    queued: 1,
+    waitMs: 8,
+    at: Date.UTC(2026, 3, 30, 10, 45),
+  });
+
+  const response = await requestApp('/api/token-usage/concurrency-overview?start=2026-04-30T10&end=2026-04-30T11', {
+    headers: { 'x-floway-session': adminSession },
+  });
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), {
+    records: [{
+      hour: '2026-04-30T10',
+      upstream_id: 'up_a',
+      limit: 2,
+      samples: 2,
+      active_average: 1.5,
+      active_max: 2,
+      queued_average: 0.5,
+      queued_max: 1,
+      wait_ms_average: 4,
+    }],
+  });
+
+  const userSession = (await repo.sessions.create(2)).id;
+  const forbidden = await requestApp('/api/token-usage/concurrency-overview?start=2026-04-30T10&end=2026-04-30T11', {
+    headers: { 'x-floway-session': userSession },
+  });
+  assertEquals(forbidden.status, 403);
+});

@@ -12,7 +12,12 @@ import {
   type UpstreamResponsesStateBackend,
   type User,
 } from '@floway-dev/gateway-repo';
-import type { AuthFailure, GatewayRuntimeBindings } from '@floway-dev/gateway-runtime';
+import {
+  createUpstreamConcurrencyTracker,
+  type AuthFailure,
+  type GatewayRuntimeBindings,
+  type UpstreamConcurrencyTracker,
+} from '@floway-dev/gateway-runtime';
 import { createLocalWebSearchService, type LocalWebSearchService } from '@floway-dev/gateway-web-search';
 import type { Fetcher } from '@floway-dev/http';
 import type { ExternalResourceFetcher, FileStore, ImageProcessor } from '@floway-dev/platform';
@@ -73,6 +78,7 @@ export interface GatewayServices extends UpstreamServices {
   readonly dump: DumpAccumulator | null;
   readonly externalResourceFetcher: ExternalResourceFetcher;
   readonly localWebSearch: LocalWebSearchService;
+  readonly upstreamConcurrency: UpstreamConcurrencyTracker;
   readonly subRequestServices: () => GatewayServices;
 }
 
@@ -104,6 +110,7 @@ export const createGatewayServices = (options: {
   readonly sharedProxyCatalog?: SharedProxyCatalog;
   readonly externalResourceFetcher?: ExternalResourceFetcher;
   readonly localWebSearch?: LocalWebSearchService;
+  readonly upstreamConcurrency?: UpstreamConcurrencyTracker;
 }): GatewayServices => {
   const { auth, startedAt, runtimeLocation, bindings, dump } = options;
   const runtimeRepo = createUpstreamRuntimeRepo(bindings.repo);
@@ -117,6 +124,7 @@ export const createGatewayServices = (options: {
 
   const externalResourceFetcher = options.externalResourceFetcher ?? bindings.externalResourceFetcher;
   const localWebSearch = options.localWebSearch ?? createLocalWebSearchService({ repo: bindings.repo });
+  const upstreamConcurrency = options.upstreamConcurrency ?? createUpstreamConcurrencyTracker();
 
   const fetcher = (upstream: UpstreamSnapshot): Fetcher => fetcherFactory.fetcher(upstream);
   const http: UpstreamHttpService = capture === undefined
@@ -137,6 +145,7 @@ export const createGatewayServices = (options: {
       sharedProxyCatalog: fetcherFactory.sharedProxyCatalog,
       externalResourceFetcher,
       localWebSearch,
+      upstreamConcurrency: createUpstreamConcurrencyTracker(upstreamConcurrency.held),
     });
 
   return {
@@ -156,6 +165,7 @@ export const createGatewayServices = (options: {
     dump,
     externalResourceFetcher,
     localWebSearch,
+    upstreamConcurrency,
     subRequestServices,
   };
 };

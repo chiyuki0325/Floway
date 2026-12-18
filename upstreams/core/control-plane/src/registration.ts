@@ -55,6 +55,7 @@ export interface SerializedUpstreamRecordBase {
   proxy_fallback_list: ProxyFallbackEntry[];
   model_prefix: ModelPrefixConfig | null;
   hue: number;
+  max_concurrent_requests?: number | null;
 }
 
 // A blueprint is an unsaved upstream, so it carries no hue: the dashboard
