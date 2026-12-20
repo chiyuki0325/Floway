@@ -21,6 +21,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: true,
       openaiResponsesRetentionSeconds: 7 * 86400,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } },
+      streamItemSerialization: 'always',
       openaiResponsesPingKeepAlive: true,
       codexAutoApprovalModels: ['gpt-.*-luna', 'codex-auto-review'],
     }),
@@ -31,6 +32,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: true,
       openaiResponsesRetentionSeconds: 7 * 86400,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } },
+      streamItemSerialization: 'always',
       openaiResponsesPingKeepAlive: true,
       codexAutoApprovalModels: ['gpt-.*-luna', 'codex-auto-review'],
     },
@@ -43,6 +45,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: false,
       openaiResponsesRetentionSeconds: 0,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { anthropicMessages: true } },
+      streamItemSerialization: 'auto',
       openaiResponsesPingKeepAlive: false,
       codexAutoApprovalModels: [],
     }),
@@ -53,6 +56,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: false,
       openaiResponsesRetentionSeconds: 0,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { anthropicMessages: true } },
+      streamItemSerialization: 'auto',
       openaiResponsesPingKeepAlive: false,
       codexAutoApprovalModels: [],
     },
@@ -67,6 +71,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: true,
       openaiResponsesRetentionSeconds: 7 * 86400,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } },
+      streamItemSerialization: 'always',
       openaiResponsesPingKeepAlive: true,
       codexAutoApprovalModels: ['gpt-.*-luna', 'codex-auto-review'],
     },
@@ -74,6 +79,7 @@ test('admin writes global client settings and non-admin reads global alongside o
       randomizeUpstreams: false,
       openaiResponsesRetentionSeconds: 0,
       earlyStreamResponse: { mode: 'per-protocol', protocols: { anthropicMessages: true } },
+      streamItemSerialization: 'auto',
       openaiResponsesPingKeepAlive: false,
       codexAutoApprovalModels: [],
     },
@@ -88,8 +94,8 @@ test('admin writes global client settings and non-admin reads global alongside o
   assertEquals(await cleared.json(), { user: {} });
 });
 
-test('PUT /api/users/me/client-settings requires a dashboard session and rejects invalid payloads', async () => {
-  const { repo, apiKey } = await setupAppTest();
+test('PUT /api/users/me/client-settings allows admin key, rejects API key, and rejects invalid payloads', async () => {
+  const { adminKey, repo, apiKey } = await setupAppTest();
   const userSession = (await repo.sessions.create(apiKey.userId)).id;
 
   const withApiKey = await requestApp('/api/users/me/client-settings', {
@@ -98,6 +104,14 @@ test('PUT /api/users/me/client-settings requires a dashboard session and rejects
     body: JSON.stringify({}),
   });
   assertEquals(withApiKey.status, 401);
+
+  const withAdminKey = await requestApp('/api/users/me/client-settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-floway-admin-key': adminKey },
+    body: JSON.stringify({ randomizeUpstreams: true }),
+  });
+  assertEquals(withAdminKey.status, 200);
+  assertEquals(await withAdminKey.json(), { user: { randomizeUpstreams: true } });
 
   const invalidProtocol = await requestApp('/api/users/me/client-settings', {
     method: 'PUT',
@@ -112,6 +126,13 @@ test('PUT /api/users/me/client-settings requires a dashboard session and rejects
     body: JSON.stringify({ openaiResponsesRetentionSeconds: 3600 }),
   });
   expect(invalidRetention.status).toBe(400);
+
+  const invalidSerialization = await requestApp('/api/users/me/client-settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-floway-session': userSession },
+    body: JSON.stringify({ streamItemSerialization: 'never' }),
+  });
+  expect(invalidSerialization.status).toBe(400);
 
   for (const invalid of [['('], ['   '], ['a)|(?:b'], 'codex-auto-review', null]) {
     const res = await requestApp('/api/users/me/client-settings', {

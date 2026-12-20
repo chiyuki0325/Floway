@@ -14,7 +14,7 @@ export const initUpstreamWebRuntime = (runtime: UpstreamWebRuntime): void => {
   currentRuntime = runtime;
 };
 
-export const getUpstreamWebRuntime = (): UpstreamWebRuntime => {
+const getUpstreamWebRuntime = (): UpstreamWebRuntime => {
   if (currentRuntime === null) {
     throw new Error('Upstream web runtime is not initialized — call initUpstreamWebRuntime() first');
   }
@@ -26,7 +26,9 @@ export const useQuotaDisplay = (): QuotaDisplay => getUpstreamWebRuntime().useQu
 // Resolves the runtime fetch lazily per call so vendor web packages can build
 // their typed Hono RPC client at module scope before the host dashboard wires
 // `authFetch`.
-export const createUpstreamApiClient = <TRoutes extends Hono<any, any, any>>(kind: string) =>
+export const createUpstreamApiClient = <TRoutes extends Hono<any, any, any>>(
+  kind: string,
+): ReturnType<typeof hc<TRoutes>> =>
   hc<TRoutes>(`/api/upstreams/${kind}`, {
     fetch: (input: RequestInfo | URL, init?: RequestInit) => getUpstreamWebRuntime().fetch(input, init),
   });

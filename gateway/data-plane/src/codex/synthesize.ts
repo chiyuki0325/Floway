@@ -2,14 +2,26 @@
 // opaque fields. Floway's catalog model metadata controls identity, priced
 // service tiers, modalities, reasoning presets, and context limits.
 
-import { meetsCodexMinimum, type CatalogModel, type CodexCatalogCapabilities, type CodexServiceTier } from './catalog.ts';
+import {
+  bundledPersistentProfile,
+  meetsCodexMinimum,
+  supportsBundledPersistent,
+  type CatalogModel,
+  type CodexCatalogCapabilities,
+  type CodexPersistentProfile,
+  type CodexServiceTier,
+} from './catalog.ts';
 import { synthesizedBaseInstructions } from './synthesized-base-instructions.ts';
 import type { InternalModel } from '@floway-dev/gateway-catalog';
-import type { UpstreamModel } from '@floway-dev/upstream';
+import type { UpstreamModel, UpstreamOptionValues } from '@floway-dev/upstream';
 
 // Keep the established 128K compaction policy for synthesized models whose
 // provider has no published limit. Operators can replace it with a model limit.
 const CONSERVATIVE_DEFAULT_CONTEXT_WINDOW = 128_000;
+
+// Client-side tools referenced by Codex's Persistent instructions.
+// https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/core/src/tools/spec_plan.rs#L1610-L1745
+const PERSISTENT_EXPERIMENTAL_TOOLS = ['clock', 'send_message_to_user_async', 'request_user_input_async'] as const;
 
 // Current model metadata and legacy wire fields for older Codex clients.
 // https://github.com/openai/codex/blob/15fd656ddb55bd82a208fb9f00681880523f5260/codex-rs/protocol/src/openai_models.rs#L404-L511
@@ -103,11 +115,26 @@ const deriveServiceTiers = (
 
 interface CodexModelSource {
   endpoints: UpstreamModel['endpoints'];
-  chat?: UpstreamModel['chat'];
+  generation?: UpstreamModel['generation'];
   // An explicit false still means the provider declared its choices. Never
   // borrow efforts from a snapshot if all of those choices were local.
   supportsDisabledReasoning?: boolean | undefined;
+  persistentEffort?: UpstreamOptionValues['openaiResponsesPersistentEffort'] | undefined;
 }
+
+const isNativePersistentSource = (upstream: CodexModelSource): boolean =>
+  upstream.endpoints.openaiResponses !== undefined && (
+    upstream.supportsDisabledReasoning === true
+    || upstream.generation?.reasoning?.effort?.supported.includes('disabled') === true
+    || upstream.generation?.reasoning?.effort?.supported.includes('persistent') === true
+  );
+
+const isShimmedPersistentSource = (upstream: CodexModelSource): boolean =>
+  !isNativePersistentSource(upstream)
+  && upstream.persistentEffort !== undefined
+  && ('value' in upstream.persistentEffort
+    ? upstream.persistentEffort.value.trim() !== ''
+    : upstream.persistentEffort.preset !== 'off');
 
 // Only effort presets fit Codex's catalog. Floway translates them into
 // upstream-specific budgets or adaptive thinking at request time.
@@ -116,10 +143,10 @@ const applyReasoning = (
   entry: CatalogModel,
   model: InternalModel,
   upstreams: readonly CodexModelSource[],
-  { clientVersion, ultraReasoningLevel }: CodexCatalogCapabilities,
+  { clientVersion, ultraReasoningLevel, persistentProfile }: CodexCatalogCapabilities,
   compatible: boolean,
-): void => {
-  const registry = model.chat?.reasoning?.effort;
+): CodexPersistentProfile | undefined => {
+  const registry = model.generation?.reasoning?.effort;
   // Alias metadata already accounts for fixed efforts and target intersections.
   // A slug match cannot restore a choice that the alias or upstream omitted.
   const inheritLevels = model.aliasedFrom === undefined && !upstreams.some(upstream => upstream.supportsDisabledReasoning !== undefined);
@@ -131,7 +158,7 @@ const applyReasoning = (
   // The public list can come from the first provider. Codex resolves Ultra
   // before routing, so its wire effort must also work on declared fallbacks.
   const thinking = wire.filter(({ effort }) => effort !== 'none' && effort !== 'disabled'
-    && upstreams.every(upstream => upstream.chat?.reasoning?.effort?.supported.includes(effort)
+    && upstreams.every(upstream => upstream.generation?.reasoning?.effort?.supported.includes(effort)
       ?? upstream.supportsDisabledReasoning === undefined));
 
   // Older v2 clients always send Max for Ultra, even with an explicit mapping.
@@ -145,12 +172,25 @@ const applyReasoning = (
   const ultraPreset = ultraReasoningLevel ?? (clientVersion === undefined ? levels.find(level => level.effort === 'ultra') : undefined);
   const ultra = ultraFallback === undefined ? undefined : ultraPreset;
 
-  // Persistent needs a native Responses route accepting "disabled" on every reachable target.
+  const aliasPinsEffort = model.aliasedFrom?.targets.some(target => target.rules.reasoning?.effort !== undefined) === true;
+
+  // Persistent natively needs a Responses route accepting "disabled" on every
+  // reachable target; non-native routes opt in via `openaiResponsesPersistentEffort`.
   // https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L9-L39
-  const persistent = clientVersion !== undefined && !legacy && compatible && model.endpoints.openaiResponses !== undefined
-    && !model.aliasedFrom?.targets.some(target => target.rules.reasoning?.effort !== undefined)
-    && upstreams.length > 0 && upstreams.every(upstream => upstream.endpoints.openaiResponses !== undefined
-      && upstream.supportsDisabledReasoning === true);
+  const nativePersistent = clientVersion !== undefined && !legacy && compatible && model.endpoints.openaiResponses !== undefined
+    && !aliasPinsEffort
+    && upstreams.length > 0 && upstreams.every(isNativePersistentSource);
+  const effectivePersistentProfile = persistentProfile
+    ?? (clientVersion !== undefined && supportsBundledPersistent(clientVersion) ? bundledPersistentProfile : undefined);
+  const shimmedPersistent = !nativePersistent
+    && clientVersion !== undefined
+    && effectivePersistentProfile !== undefined
+    && !aliasPinsEffort
+    && upstreams.length > 0
+    && upstreams.some(isShimmedPersistentSource)
+    && upstreams.every(upstream => isNativePersistentSource(upstream) || isShimmedPersistentSource(upstream));
+  const persistent = nativePersistent || shimmedPersistent;
+
   const supported = levels.filter(level => {
     if (level.effort === 'ultra') return ultra !== undefined;
     if (level.effort === 'persistent') return persistent;
@@ -158,7 +198,8 @@ const applyReasoning = (
   });
   if (ultra && !supported.some(level => level.effort === 'ultra')) supported.push(ultra);
   if (persistent && !supported.some(level => level.effort === 'persistent')) {
-    const preset = entry.supported_reasoning_levels?.find(level => level.effort === 'persistent');
+    const preset = entry.supported_reasoning_levels?.find(level => level.effort === 'persistent')
+      ?? effectivePersistentProfile?.reasoningLevel;
     supported.push(preset ?? { effort: 'persistent', description: '' });
   }
   entry.supported_reasoning_levels = supported;
@@ -179,6 +220,8 @@ const applyReasoning = (
     && !supported.some(level => level.effort === preferred)) {
     entry.default_reasoning_level = wire[0]?.effort ?? null;
   }
+
+  return shimmedPersistent ? effectivePersistentProfile : undefined;
 };
 
 export const synthesizeCatalogEntry = (
@@ -199,14 +242,14 @@ export const synthesizeCatalogEntry = (
 
   // Aliases own their announced modalities and original-detail setting.
   const directModels = model.aliasedFrom === undefined ? chatUpstreamModels : undefined;
-  const supportsAudio = capabilities.audioInput && model.endpoints.openaiResponses !== undefined && model.chat?.modalities?.input.includes('audio')
-    && (directModels?.every(upstreamModel => upstreamModel.endpoints.openaiResponses !== undefined && upstreamModel.chat?.modalities?.input.includes('audio')) ?? true);
-  const inputModalities = (model.chat?.modalities?.input ?? source.input_modalities ?? BASELINE.input_modalities)
+  const supportsAudio = capabilities.audioInput && model.endpoints.openaiResponses !== undefined && model.generation?.modalities?.input.includes('audio')
+    && (directModels?.every(upstreamModel => upstreamModel.endpoints.openaiResponses !== undefined && upstreamModel.generation?.modalities?.input.includes('audio')) ?? true);
+  const inputModalities = (model.generation?.modalities?.input ?? source.input_modalities ?? BASELINE.input_modalities)
     .filter(m => m !== 'audio' || supportsAudio);
   const hasImage = inputModalities.includes('image');
   const imageDetailOriginal = directModels?.length
-    ? directModels.every(upstreamModel => upstreamModel.chat?.image_detail_original === true)
-    : model.chat?.image_detail_original === true;
+    ? directModels.every(upstreamModel => upstreamModel.generation?.image_detail_original === true)
+    : model.generation?.image_detail_original === true;
 
   const upstreamLimits = [model.limits.max_context_window_tokens, model.limits.max_prompt_tokens]
     .filter((limit): limit is number => limit !== undefined);
@@ -228,10 +271,34 @@ export const synthesizeCatalogEntry = (
     max_context_window: contextWindow,
   };
 
-  applyReasoning(entry, model, chatUpstreamModels, capabilities, compatible);
+  const shimmedPersistentProfile = applyReasoning(entry, model, chatUpstreamModels, capabilities, compatible);
 
   if (base === undefined) {
     entry.model_messages = { instructions_template: synthesizedBaseInstructions(model.id, model.display_name ?? model.id) };
+  }
+
+  if (shimmedPersistentProfile !== undefined) {
+    const baseHasNativePersistent = base?.supported_reasoning_levels?.some(level => level.effort === 'persistent') === true;
+    if (!baseHasNativePersistent) {
+      const currentMessages = entry.model_messages ?? {};
+      entry.model_messages = {
+        ...currentMessages,
+        ...(shimmedPersistentProfile.instructions === undefined
+          ? {}
+          : { persistent_instructions: shimmedPersistentProfile.instructions }),
+        ...(shimmedPersistentProfile.turnBudget === undefined
+          ? {}
+          : { persistent_turn_budget: structuredClone(shimmedPersistentProfile.turnBudget) }),
+      };
+      const existingTools = Array.isArray(entry.experimental_supported_tools)
+        ? entry.experimental_supported_tools.filter((tool): tool is string => typeof tool === 'string')
+        : [];
+      const mergedTools = [...existingTools];
+      for (const tool of PERSISTENT_EXPERIMENTAL_TOOLS) {
+        if (!mergedTools.includes(tool)) mergedTools.push(tool);
+      }
+      entry.experimental_supported_tools = mergedTools;
+    }
   }
 
   return entry;

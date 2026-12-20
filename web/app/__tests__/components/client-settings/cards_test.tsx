@@ -3,13 +3,17 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ClientSettingsCards } from '../../../src/components/client-settings/cards';
-import type { CodexModelsPreview } from '../../../src/components/client-settings/codex-auto-approval-card';
+import {
+  codexPreviewFromModelsResult,
+  type CodexModelsPreview,
+} from '../../../src/components/client-settings/codex-auto-approval-card';
 import {
   hasInvalidClientSettingsDraft,
   toClientSettingsOverrides,
   type ClientSettingsDraft,
 } from '../../../src/components/client-settings/draft';
 import { i18n, setLanguage } from '../../../src/i18n';
+import { catalogModel } from '../../api/model-fixture';
 import {
   resolveClientSettings,
   type ClientSettingsLayers,
@@ -86,6 +90,7 @@ describe('ClientSettingsCards', () => {
       i18n.t('settings.client.randomizeUpstreams.title'),
       i18n.t('settings.client.openaiResponsesRetention.title'),
       i18n.t('settings.client.earlyStreamResponse.title'),
+      i18n.t('settings.client.streamItemSerialization.title'),
       i18n.t('settings.client.openaiResponsesPingKeepAlive.title'),
       i18n.t('settings.client.anthropicMessagesCacheTtl.title'),
       i18n.t('settings.client.codexAutoApproval.title'),
@@ -95,15 +100,16 @@ describe('ClientSettingsCards', () => {
     expect((comboboxes[1] as HTMLInputElement).value).toBe('');
     expect((comboboxes[1] as HTMLInputElement).placeholder).toBe('7 days (Global)');
     expect(comboboxes[2]!.textContent).toContain('Off (User)');
-    expect(comboboxes[3]!.textContent).toContain('On (Global)');
-    expect(comboboxes[4]!.textContent).toContain('Off (Default)');
-    expect(comboboxes[5]!.textContent).toContain('Auto (Default)');
+    expect(comboboxes[3]!.textContent).toContain('Auto (Default)');
+    expect(comboboxes[4]!.textContent).toContain('On (Global)');
+    expect(comboboxes[5]!.textContent).toContain('Off (Default)');
+    expect(comboboxes[6]!.textContent).toContain('Auto (Default)');
 
-    fireEvent.click(comboboxes[3]!);
+    fireEvent.click(comboboxes[4]!);
     fireEvent.click(await screen.findByRole('option', { name: 'Off' }));
     expect(toClientSettingsOverrides(getDraft())).toEqual({ openaiResponsesPingKeepAlive: false });
 
-    fireEvent.click(comboboxes[3]!);
+    fireEvent.click(comboboxes[4]!);
     fireEvent.click(await screen.findByRole('option', { name: 'On (Global)' }));
     expect(toClientSettingsOverrides(getDraft())).toEqual({});
   });
@@ -216,6 +222,32 @@ describe('ClientSettingsCards', () => {
       .toBe('var(--winui-text-fill-primary)');
   });
 
+  it('shows inherited streamItemSerialization origin and supports overriding or reverting to inherit', async () => {
+    const { getDraft } = renderCards({
+      parentLayers: {
+        global: { streamItemSerialization: 'always' },
+      },
+      scope: 'key',
+    });
+
+    const combo = screen.getByRole('combobox', {
+      name: i18n.t('settings.client.streamItemSerialization.title'),
+    });
+    expect(combo.textContent).toContain('Always (Global)');
+
+    fireEvent.click(combo);
+    fireEvent.click(await screen.findByRole('option', { name: 'Auto' }));
+    expect(toClientSettingsOverrides(getDraft())).toEqual({ streamItemSerialization: 'auto' });
+
+    fireEvent.click(combo);
+    fireEvent.click(await screen.findByRole('option', { name: 'Always' }));
+    expect(toClientSettingsOverrides(getDraft())).toEqual({ streamItemSerialization: 'always' });
+
+    fireEvent.click(combo);
+    fireEvent.click(await screen.findByRole('option', { name: 'Always (Global)' }));
+    expect(toClientSettingsOverrides(getDraft())).toEqual({});
+  });
+
   it('shows inherited Anthropic Messages cache TTL origin and supports overriding or reverting to inherit', async () => {
     const { getDraft } = renderCards({
       parentLayers: {
@@ -318,5 +350,23 @@ describe('ClientSettingsCards', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Rule 1' }).value).toBe('codex-auto-review');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Rule 2' }).value).toBe('');
     expect(screen.getByRole('button', { name: i18n.t('settings.client.codexAutoApproval.rulesHintLabel') })).toBeTruthy();
+  });
+
+  it('includes only listed text-chat generation models in the Codex auto-approval preview', () => {
+    expect(codexPreviewFromModelsResult({
+      data: {
+        data: [
+          catalogModel('gpt-5.6-luna'),
+          catalogModel('unlisted-chat', { unlisted: true }),
+          catalogModel('image-only-output', {
+            endpoints: { geminiGenerateContent: {} },
+            generation: { modalities: { input: ['text'], output: ['image'] } },
+          }),
+        ],
+      },
+    })).toEqual({
+      status: 'ready',
+      modelIds: ['gpt-5.6-luna'],
+    });
   });
 });

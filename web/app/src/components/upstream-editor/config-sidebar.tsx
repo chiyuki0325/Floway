@@ -4,9 +4,9 @@ import { Controller, useFieldArray, useFormContext, useWatch } from 'react-hook-
 
 import type { UpstreamRecord } from '../../api/types';
 import { useTranslation } from '../../i18n/translation';
-import { upstreamWebRegistry } from '../../upstreams';
+import { useRequiredUpstreamWebRegistration } from '../../upstreams';
 import { HuePicker } from '../upstreams/hue-picker';
-import { isOAuthUpstream, modelPrefixIsValid, modelsEditable, publicModelId, type EditorAuxData, type RuntimeInfo, type UpstreamEditLevel, type UpstreamEditorValues } from './data';
+import { isOAuthUpstream, isPluginConfigReadOnly, modelPrefixIsValid, modelsEditable, publicModelId, type EditorAuxData, type RuntimeInfo, type UpstreamEditLevel, type UpstreamEditorValues } from './data';
 import { ApiPathsSection, UpstreamKindConfigSection } from './upstream-kind-config';
 import { MODEL_PREFIX_MAX_LENGTH, type UpstreamModelConfig } from '@floway-dev/upstream-shared';
 import { EditorSection } from '@floway-dev/upstream-web';
@@ -23,9 +23,15 @@ import {
   TooltipIconButton,
 } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Button, Checkbox, Field, MessageBar, MessageBarBody, Option, Text } = fluentComponents;
+import {
+  Button,
+  Checkbox,
+  Field,
+  MessageBar,
+  MessageBarBody,
+  Option,
+  Text,
+} from '@floway-dev/web-winui';
 
 const COMMON_COLO_LOCATIONS = [
   'HKG', 'NRT', 'KIX', 'TPE', 'ICN', 'SIN', 'BKK', 'KUL',
@@ -52,14 +58,17 @@ export function UpstreamConfigSidebar({
   runtime: RuntimeInfo;
 }) {
   const { t } = useTranslation();
+  const registration = useRequiredUpstreamWebRegistration(record.kind);
   const { control, formState: { errors } } = useFormContext<UpstreamEditorValues>();
   // Only a Full editor may change connection, metadata, proxies and options.
   // Models-level and view-only editors both read them; the difference between
   // the two lives in the model workspace, not in this sidebar.
   const immutable = editLevel !== 'full';
+  const pluginConfigReadOnly = isPluginConfigReadOnly(record);
   const [config, state] = useWatch({ control, name: ['config', 'state'] });
-  const registration = upstreamWebRegistry.get(record.kind);
-  const usageRefreshRequirement = registration.usageRefreshRequirement?.(config, state);
+  const usageRefreshRequirement = pluginConfigReadOnly
+    ? undefined
+    : registration.usageRefreshRequirement?.(config, state);
   const usageRefreshDisabled = usageRefreshRequirement?.disabled ?? false;
   const usageRefreshInfo = [
     t('upstreams.editor.usageRefresh.description'),
@@ -164,7 +173,7 @@ export function UpstreamConfigSidebar({
               )}
             />
           </EditorSection>
-          {registration.ApiPathsSection !== undefined && (
+          {!pluginConfigReadOnly && registration.ApiPathsSection !== undefined && (
             <EditorSection title={t('upstreams.editor.sections.apiPaths')}>
               <ApiPathsSection readOnly={immutable} record={record} />
             </EditorSection>
@@ -217,12 +226,16 @@ function DisabledModelsCombobox({ catalogAvailable, discovered, readOnly }: { ca
     () => buildDisabledModelOptions(discovered, manual, disabled, catalogAvailable),
     [catalogAvailable, disabled, discovered, manual],
   );
-  const missing = options.filter(option => option.missing).map(option => option.id);
+  const { comboboxOptions, missing, missingSet } = useMemo(() => {
+    const comboboxOptions = options.map(option => ({ value: option.id, label: option.label }));
+    const missing = options.filter(option => option.missing).map(option => option.id);
+    return { comboboxOptions, missing, missingSet: new Set(missing) };
+  }, [options]);
   return <div className="grid gap-3">
     <MultiselectCombobox
       ariaLabel={t('upstreams.editor.sections.disabledModels')}
       onChange={next => setValue('disabledPublicModelIds', next, { shouldDirty: true })}
-      options={options.map(option => ({ value: option.id, label: option.label }))}
+      options={comboboxOptions}
       readOnly={readOnly}
       placeholder={disabled.length === 0
         ? t('upstreams.editor.disabledModelsPlaceholder')
@@ -232,7 +245,7 @@ function DisabledModelsCombobox({ catalogAvailable, discovered, readOnly }: { ca
           <span className="truncate">{label}</span>
           {label !== value && <span className="font-mono text-fui-fg2 truncate">{value}</span>}
         </span>
-        {missing.includes(value) && <StatusBadge tone="warning">{t('upstreams.editor.disabledModelsUnavailable')}</StatusBadge>}
+        {missingSet.has(value) && <StatusBadge tone="warning">{t('upstreams.editor.disabledModelsUnavailable')}</StatusBadge>}
       </span>}
       value={disabled}
     />

@@ -11,20 +11,27 @@ import {
   matchCodexAutoApprovalModel,
   type ResolvedSettingValue,
 } from '@floway-dev/gateway-contracts';
+import { modelSupportsTextChat } from '@floway-dev/upstream-shared';
 import {
   Dropdown,
   LISTBOX_POSITIONING,
   moveItem,
   OutcomeMessageBar,
-  RegexInput,
   ReorderHandle,
   SettingsExpander,
   TooltipIconButton,
   useReorderList,
 } from '@floway-dev/web-ui';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Button, Field, Option, Text, Tooltip, makeStyles, mergeClasses } = fluentComponents;
+import { RegexInput } from '@floway-dev/web-ui/regex-input';
+import {
+  Button,
+  Field,
+  Option,
+  Text,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+} from '@floway-dev/web-winui';
 
 const DROPDOWN_POSITIONING = { ...LISTBOX_POSITIONING, align: 'end' } as const;
 
@@ -121,7 +128,7 @@ export const codexPreviewFromModelsResult = (
     : {
         status: 'ready',
         modelIds: result.data.data
-          .filter(model => model.kind === 'chat' && model.unlisted !== true)
+          .filter(model => modelSupportsTextChat(model) && model.unlisted !== true)
           .map(model => model.id),
       };
 

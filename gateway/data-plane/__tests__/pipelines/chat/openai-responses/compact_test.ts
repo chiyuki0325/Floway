@@ -285,7 +285,6 @@ describe('OpenAI Responses /v1/responses/compact and compaction_trigger', () => 
         options: stubUpstreamOptions({
           openaiResponsesCollaboration: 'shim',
           openaiResponsesWebSearch: 'shim',
-          disableReasoningOnForcedToolChoice: true,
           vendorDialect: 'deepseek',
         }),
       },
@@ -312,7 +311,7 @@ describe('OpenAI Responses /v1/responses/compact and compaction_trigger', () => 
         path: '/v1/responses/compact',
         body: {
           model: 'gpt-compact-collab',
-          tool_choice: 'required',
+          reasoning: { effort: 'none' },
           tools: [
             {
               type: 'namespace',
@@ -444,7 +443,7 @@ describe('OpenAI Responses /v1/responses/compact and compaction_trigger', () => 
     });
 
     // Unary compact suppresses streaming TTFT/TPOT metering even when a real
-    // `outbound.http.dialStartedAt` is present and output retains an assistant
+    // `outbound.dialStartedAt` is present and output retains an assistant
     // `message` item (which matches `isOpenAIResponsesFirstOutputToken`).
     const perfRows = await env.repo.performance.listAll();
     expect(perfRows).toHaveLength(1);

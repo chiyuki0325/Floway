@@ -15,14 +15,13 @@ import { useSearchParams } from 'react-router';
 
 import type { UpstreamRecord } from '../../api/types';
 import { useTranslation } from '../../i18n/translation';
-import { upstreamWebRegistry } from '../../upstreams';
+import { useRequiredUpstreamWebRegistration } from '../../upstreams';
 import { MODEL_ERROR_EDITOR_LENGTH, modelErrorExcerpt } from '../upstreams/model-error';
 import type { ModelListingFailure, ModelRow, UpstreamEditLevel, UpstreamEditorValues } from './data';
-import { canFetchModelCatalog, hasLocalManualCatalog, manualModelsSupported, modelsEditable, publicModelId } from './data';
+import { canFetchModelCatalog, hasLocalManualCatalog, isPluginConfigReadOnly, manualModelsSupported, modelsEditable, publicModelId } from './data';
 import { shapeForKind } from './endpoints';
 import { ModelDetail } from './model-detail';
 import { modelValidationIssues } from './model-validation';
-import { parseModels, serializeModels } from './models-yaml';
 import { UpstreamOptionsEditor } from './options';
 import type { UpstreamModelConfig } from '@floway-dev/upstream-shared';
 import { useLocale } from '@floway-dev/web-i18n';
@@ -56,9 +55,7 @@ import {
   useNarrowListItemClass,
 } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const {
+import {
   Button,
   List,
   ListItem,
@@ -73,7 +70,7 @@ const {
   TableRow,
   Text,
   Tooltip,
-} = fluentComponents;
+} from '@floway-dev/web-winui';
 
 type ModelView = 'list' | 'detail' | 'yaml';
 type WorkspaceTab = 'config' | 'models' | 'options';
@@ -130,7 +127,23 @@ const workspaceTab = (params: URLSearchParams, sectioned: boolean): WorkspaceTab
 // to a list, as the API key table does at the same width.
 const MODEL_LIST_QUERY = '(max-width: 760px)';
 
-const ModelsYamlEditor = lazy(() => import('./models-yaml-editor'));
+const ModelsYamlEditor = lazy(async () => {
+  const [{ default: Editor }, { serializeModels }] = await Promise.all([
+    import('./models-yaml-editor'),
+    import('./models-yaml'),
+  ]);
+  return {
+    default: function ModelsYamlEditorWithBaseline({ manual, onDraftChange, yamlDraft }: {
+      manual: UpstreamModelConfig[];
+      onDraftChange: (draft: ModelsYamlDraft | null) => void;
+      yamlDraft: ModelsYamlDraft | null;
+    }) {
+      const baseline = yamlDraft?.baseline ?? serializeModels(manual);
+      const text = yamlDraft?.text ?? baseline;
+      return <Editor value={text} onChange={value => onDraftChange({ baseline, text: value, error: null })} />;
+    },
+  };
+});
 
 export function UpstreamWorkspace({
   configPane,
@@ -155,6 +168,7 @@ export function UpstreamWorkspace({
   record: UpstreamRecord;
 }) {
   const { t } = useTranslation();
+  const registration = useRequiredUpstreamWebRegistration(record.kind);
   const dangerText = useDangerTextClass();
   const { formState: { errors, submitCount }, getValues } = useFormContext<UpstreamEditorValues>();
   const [params, setParams] = useSearchParams();
@@ -179,7 +193,7 @@ export function UpstreamWorkspace({
   // not addressable either — a typed `?view=yaml` lands on the list rather than
   // on an editable buffer the upstream would never store. The same applies to
   // a view-only editor, which may read the list but not edit it.
-  const editableCatalog = manualModelsSupported(record);
+  const editableCatalog = manualModelsSupported(record, registration);
   const editableModels = modelsEditable(editLevel);
   const modelView: ModelView = selectedUpstreamModelId !== null
     ? 'detail'
@@ -323,8 +337,9 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
   const copyLabel = useCopyLabel();
   const listLayout = useMediaQuery(MODEL_LIST_QUERY);
   const narrowItem = useNarrowListItemClass();
-  const autoFetchCheck = upstreamWebRegistry.get(record.kind).autoFetchEnabled;
-  const autoFetchEnabled = autoFetchCheck === undefined ? true : autoFetchCheck(config);
+  const registration = useRequiredUpstreamWebRegistration(record.kind);
+  const autoFetchCheck = registration.autoFetchEnabled;
+  const autoFetchEnabled = isPluginConfigReadOnly(record) || autoFetchCheck === undefined ? true : autoFetchCheck(config);
   const canFetch = canFetchModelCatalog(record, config);
   const rows = useMemo<ModelRow[]>(() => {
     const visibleDiscovered = autoFetchEnabled ? discovered : [];
@@ -354,8 +369,8 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
     const manualIndex = manual.length;
     append({
       upstreamModelId: '',
-      kind: 'chat',
-      ...shapeForKind('chat', { endpoints: {} }, record.kind),
+      kind: 'generation',
+      ...shapeForKind('generation', { endpoints: {} }, record.kind),
       opaqueBlobCompatibilityScope: { bindToUpstream: true },
     });
     onOpenModel({ locator: '', manualIndex, rowKey: null });
@@ -380,6 +395,11 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
     if (source === 'manual' && row.source === 'auto') {
       setPendingManualUpstreamModelId(row.config.upstreamModelId);
       const manualConfig = structuredClone(row.config);
+      // Provider-derived decision targets are displayed read-only; only
+      // configurable upstreams accept an operator-authored decisionTarget.
+      if (registration.decisionTarget?.mode !== 'configurable') {
+        delete manualConfig.decisionTarget;
+      }
       setPendingManualConfig(manualConfig);
       onModelSelectionChange({ locator: row.config.upstreamModelId, manualIndex: manual.length, rowKey: null });
       append(manualConfig);
@@ -421,11 +441,12 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
   />;
 
   if (view === 'yaml') {
-    const baseline = yamlDraft?.baseline ?? serializeModels(manual);
-    const text = yamlDraft?.text ?? baseline;
     // A failed apply keeps the text as the draft, so the message stays attached
     // to the buffer that produced it.
-    const applyAndLeave = () => {
+    const applyAndLeave = async () => {
+      const { parseModels, serializeModels } = await import('./models-yaml');
+      const baseline = yamlDraft?.baseline ?? serializeModels(manual);
+      const text = yamlDraft?.text ?? baseline;
       const parsed = parseModels(text, record.kind);
       if (!parsed.ok) { onYamlDraftChange({ baseline, text, error: parsed.message }); return; }
       replace(parsed.models);
@@ -437,13 +458,13 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
         description={t('models.editor.yamlHint')}
         level={2}
         title={t('models.editor.yamlTitle')}
-        actions={<Button className="!min-w-[160px]" icon={<CheckmarkCircleRegular />} onClick={applyAndLeave}>
+        actions={<Button className="!min-w-[160px]" icon={<CheckmarkCircleRegular />} onClick={() => void applyAndLeave()}>
           {t('models.editor.editWithUi')}
         </Button>}
       />
       <Panel className="h-full min-h-0 overflow-hidden" padding="flush">
         <Suspense fallback={<ContentLoadingScreen label={t('common.loading')} />}>
-          <ModelsYamlEditor value={text} onChange={value => onYamlDraftChange({ baseline, text: value, error: null })} />
+          <ModelsYamlEditor manual={manual} onDraftChange={onYamlDraftChange} yamlDraft={yamlDraft} />
         </Suspense>
       </Panel>
       {yamlDraft?.error && <OutcomeMessageBar>{yamlDraft.error}</OutcomeMessageBar>}

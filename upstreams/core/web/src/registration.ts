@@ -2,8 +2,8 @@ import type { ComponentType } from 'react';
 import type { RefinementCtx } from 'zod';
 
 import type {
-  ChatEndpointKey,
   CopyableUpstreamBase,
+  GenerationEndpointKey,
   ModelValidationIssue,
   UpstreamConfigSectionProps,
   UpstreamEditorValues,
@@ -12,13 +12,18 @@ import type {
   UpstreamTranslator,
   UpstreamWebRecordBase,
 } from './types';
-import type {
-  ModelKind,
-  UpstreamKind,
-  UpstreamMetricDisplayOptions,
-  UpstreamMetricDisplaySeries,
-  UpstreamMetricSample,
-  UpstreamModelConfig,
+import {
+  assertUpstreamKind,
+  createLayeredUpstreamRegistry,
+  type DecisionTarget,
+  type LayeredUpstreamRegistry,
+  type ModelKind,
+  type UpstreamCatalogMode,
+  type UpstreamKind,
+  type UpstreamMetricDisplayOptions,
+  type UpstreamMetricDisplaySeries,
+  type UpstreamMetricSample,
+  type UpstreamModelConfig,
 } from '@floway-dev/upstream-shared';
 
 export type UpstreamKindIconSpec =
@@ -36,6 +41,10 @@ export interface UpstreamIdFieldSpec {
   readonly placeholderKey?: string;
 }
 
+export type UpstreamDecisionTargetSpec =
+  | { readonly mode: 'configurable' }
+  | { readonly mode: 'fixed'; readonly target: DecisionTarget; readonly showPath?: boolean };
+
 export interface UpstreamWebRegistration<
   Kind extends UpstreamKind = UpstreamKind,
   TRecord extends UpstreamWebRecordBase & { kind: Kind } = UpstreamWebRecordBase & { kind: Kind },
@@ -43,6 +52,7 @@ export interface UpstreamWebRegistration<
   TState = TRecord['state'],
 > {
   readonly kind: Kind;
+  readonly catalogMode: UpstreamCatalogMode;
   readonly defaultName: string;
   readonly defaultNameKey?: string;
   readonly displayName: string;
@@ -51,9 +61,9 @@ export interface UpstreamWebRegistration<
   readonly supportsUsageRefresh?: boolean;
   readonly supportsExternalWebSearch?: boolean;
   readonly upstreamIdField?: UpstreamIdFieldSpec;
-  readonly chatEndpointKeys?: readonly ChatEndpointKey[];
+  readonly generationEndpointKeys?: readonly GenerationEndpointKey[];
   readonly supportedModelKinds?: readonly ModelKind[];
-  readonly supportsDecisionTarget?: boolean;
+  readonly decisionTarget?: UpstreamDecisionTargetSpec;
   readonly formatSummary: (record: TRecord, t: UpstreamTranslator) => string;
   readonly formatPlanLabel?: (record: TRecord) => string | null;
   readonly buildSignals?: (record: TRecord, ctx: UpstreamSignalBuildContext) => UpstreamSignal[];
@@ -93,42 +103,119 @@ export const defineUpstreamWebRegistration = <
   registration: Registration,
 ): Registration => registration;
 
-export interface UpstreamWebRegistry {
+export interface UpstreamWebRegistry extends LayeredUpstreamRegistry<AnyUpstreamWebRegistration> {
   register(registration: AnyUpstreamWebRegistration): void;
-  get(kind: UpstreamKind): AnyUpstreamWebRegistration;
-  has(kind: string): kind is UpstreamKind;
-  list(): readonly AnyUpstreamWebRegistration[];
-  kinds(): readonly UpstreamKind[];
+  isDegraded(kind: UpstreamKind): boolean;
+  setDegradedFallback(registration: AnyUpstreamWebRegistration): boolean;
+  clearDegradedFallback(kind: UpstreamKind): boolean;
+  clearAllPluginStateForTesting(): boolean;
+  subscribe(listener: () => void): () => void;
+  getVersion(): number;
 }
 
-const byKind = new Map<UpstreamKind, AnyUpstreamWebRegistration>();
+const {
+  registry: store,
+  registerBuiltin,
+  getVersion: getStoreVersion,
+  clearPluginOverlaysForTesting,
+  replaceAllBuiltinsForTesting,
+} = createLayeredUpstreamRegistry<AnyUpstreamWebRegistration>({
+  entryLabel: 'Upstream web registration',
+  registryLabel: 'upstreamWebRegistry',
+});
+const degradedFallbacks = new Map<UpstreamKind, AnyUpstreamWebRegistration>();
+const listeners = new Set<() => void>();
+let degradedVersion = 0;
 
-const register = (registration: AnyUpstreamWebRegistration): void => {
-  const existing = byKind.get(registration.kind);
-  if (existing === registration) return;
-  if (existing !== undefined) {
-    throw new Error(`Upstream web registration "${registration.kind}" is already registered`);
+const notifyListeners = (): void => {
+  for (const listener of [...listeners]) {
+    listener();
   }
-  byKind.set(registration.kind, registration);
+};
+
+const find = (kind: UpstreamKind): AnyUpstreamWebRegistration | undefined =>
+  store.find(kind) ?? degradedFallbacks.get(kind);
+
+const listResolved = (): AnyUpstreamWebRegistration[] => {
+  const resolved = [...store.list()];
+  for (const [kind, fallback] of degradedFallbacks) {
+    if (!store.has(kind)) resolved.push(fallback);
+  }
+  return resolved;
 };
 
 export const upstreamWebRegistry: UpstreamWebRegistry = {
-  register,
-  get(kind) {
-    const registration = byKind.get(kind);
-    if (registration === undefined) {
-      throw new Error(`Upstream web registration "${kind}" is not registered`);
-    }
-    return registration;
+  register(registration) {
+    const previousVersion = getStoreVersion();
+    registerBuiltin(registration);
+    if (getStoreVersion() !== previousVersion) notifyListeners();
   },
-  has(kind): kind is UpstreamKind {
-    return byKind.has(kind as UpstreamKind);
+  find,
+  get(kind) {
+    const registration = find(kind);
+    if (registration !== undefined) return registration;
+    throw new Error(`Upstream web registration "${kind}" is not registered`);
+  },
+  has(kind) {
+    return store.has(kind) || degradedFallbacks.has(kind);
+  },
+  isBuiltin(kind) {
+    return store.isBuiltin(kind);
+  },
+  isDegraded(kind) {
+    return !store.has(kind) && degradedFallbacks.has(kind);
   },
   list() {
-    return [...byKind.values()];
+    return listResolved();
   },
   kinds() {
-    return [...byKind.keys()];
+    return listResolved().map(registration => registration.kind);
+  },
+  setPluginOverlay(pluginId, registrations) {
+    const changed = store.setPluginOverlay(pluginId, registrations);
+    if (changed) notifyListeners();
+    return changed;
+  },
+  clearPluginOverlay(pluginId) {
+    const changed = store.clearPluginOverlay(pluginId);
+    if (changed) notifyListeners();
+    return changed;
+  },
+  setDegradedFallback(registration) {
+    assertUpstreamKind(registration.kind);
+    if (degradedFallbacks.get(registration.kind) === registration) return false;
+    degradedFallbacks.set(registration.kind, registration);
+    degradedVersion += 1;
+    notifyListeners();
+    return true;
+  },
+  clearDegradedFallback(kind) {
+    if (!degradedFallbacks.delete(kind)) return false;
+    degradedVersion += 1;
+    notifyListeners();
+    return true;
+  },
+  clearAllPluginStateForTesting() {
+    const fallbacksCleared = degradedFallbacks.size > 0;
+    if (fallbacksCleared) {
+      degradedFallbacks.clear();
+      degradedVersion += 1;
+    }
+    const overlaysCleared = clearPluginOverlaysForTesting();
+    if (overlaysCleared || fallbacksCleared) notifyListeners();
+    return overlaysCleared || fallbacksCleared;
+  },
+  getPluginOwner(kind) {
+    return store.getPluginOwner(kind);
+  },
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  getVersion() {
+    return getStoreVersion() + degradedVersion;
   },
 };
 
@@ -136,11 +223,11 @@ export const registerUpstreamWebRegistrations = (registrations: readonly AnyUpst
   for (const registration of registrations) upstreamWebRegistry.register(registration);
 };
 
-export const snapshotUpstreamWebRegistryForTesting = (): readonly AnyUpstreamWebRegistration[] => [...byKind.values()];
-
 export const replaceUpstreamWebRegistrationsForTesting = (
   registrations: readonly AnyUpstreamWebRegistration[],
-): void => {
-  byKind.clear();
-  for (const registration of registrations) byKind.set(registration.kind, registration);
+): readonly AnyUpstreamWebRegistration[] => {
+  const previous = replaceAllBuiltinsForTesting(registrations);
+  degradedFallbacks.clear();
+  notifyListeners();
+  return previous;
 };

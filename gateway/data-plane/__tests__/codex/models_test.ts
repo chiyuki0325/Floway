@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import { assembleCodexCatalog } from '../../src/codex/models.ts';
 import type { AddressableIdEntry, InternalModel } from '@floway-dev/gateway-catalog';
+import type { UpstreamOptionValues } from '@floway-dev/upstream';
+import { STUB_UPSTREAM_OPTIONS, stubUpstreamModel } from '@floway-dev/upstream/testing';
 
 const bundled = {
   models: [
@@ -15,7 +17,7 @@ const bundled = {
 const chat = (id: string, displayName?: string, ctx = 100000): InternalModel => ({
   id,
   ...(displayName === undefined ? {} : { display_name: displayName }),
-  kind: 'chat',
+  kind: 'generation',
   limits: { max_context_window_tokens: ctx },
   endpoints: { openaiChatCompletions: {} },
 });
@@ -61,7 +63,14 @@ describe('assembleCodexCatalog', () => {
     // listed on /v1/models) also stays off the codex picker — the operator
     // opted out of the default listing surface on that side too.
     const out = assembleCodexCatalog(bundled, [
-      entry({ id: 'text-embedding-3', display_name: 'emb', kind: 'embedding', limits: {}, endpoints: {} } as InternalModel),
+      entry({ id: 'text-embedding-3', display_name: 'emb', kind: 'embedding', limits: {}, endpoints: {} }),
+      entry({
+        id: 'nano-banana-3',
+        kind: 'generation',
+        limits: {},
+        endpoints: { geminiGenerateContent: {} },
+        generation: { modalities: { input: ['text', 'image'], output: ['image'] } },
+      }),
       entry(chat('gpt-5.5'), true),
       entry(chat('gpt-5.4')),
     ]);
@@ -92,5 +101,36 @@ describe('assembleCodexCatalog', () => {
     }, entries(chat('gpt-5.5')));
     expect(out.models[0].service_tiers).toEqual([]);
     expect(out.models[0].additional_speed_tiers).toEqual([]);
+  });
+
+  test('forwards openaiResponsesPersistentEffort from upstream contributions into catalog synthesis', () => {
+    const generationInfo = { reasoning: { effort: { supported: ['low', 'high', 'max'], default: 'high' } } };
+    const model: InternalModel = {
+      ...chat('claude-opus-4-7'),
+      endpoints: { anthropicMessages: {} },
+      generation: generationInfo,
+    };
+    const makeEntry = (persistentEffort: UpstreamOptionValues['openaiResponsesPersistentEffort']): AddressableIdEntry => ({
+      id: model.id,
+      unlisted: undefined,
+      model,
+      upstreams: [],
+      contributions: [{
+        upstream: { id: 'up_custom', kind: 'custom', name: 'Custom', hue: 210 },
+        model: stubUpstreamModel({
+          id: model.id,
+          endpoints: { anthropicMessages: {} },
+          generation: generationInfo,
+          options: { ...STUB_UPSTREAM_OPTIONS, openaiResponsesPersistentEffort: persistentEffort },
+        }),
+      }],
+    });
+
+    const offCatalog = assembleCodexCatalog(bundled, [makeEntry({ preset: 'off' })], { clientVersion: '0.177.3' });
+    expect(offCatalog.models[0]?.supported_reasoning_levels?.some(level => level.effort === 'persistent')).toBe(false);
+
+    const mappedCatalog = assembleCodexCatalog(bundled, [makeEntry({ preset: 'highest' })], { clientVersion: '0.177.3' });
+    expect(mappedCatalog.models[0]?.supported_reasoning_levels?.some(level => level.effort === 'persistent')).toBe(true);
+    expect(mappedCatalog.models[0]?.model_messages?.persistent_instructions).toBeTruthy();
   });
 });

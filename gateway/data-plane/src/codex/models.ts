@@ -7,12 +7,14 @@
 // (`{"object":"list","data":[...]}`) we serve at `/v1/models`.
 //
 // Pipeline: codex publishes a versioned catalog per release (see catalog.ts);
-// for each listed chat-kind addressable model, we call `synthesizeCatalogEntry`
-// with the segment-matched client catalog entry as `base` (then a compatible
-// bundled entry, then synthesized instructions on miss), service-tier display
-// metadata indexed across the client catalog, Floway's catalog/upstream model
-// metadata, and resolved client capabilities (see synthesize.ts).
+// for each listed text-chat-capable addressable model, we call
+// `synthesizeCatalogEntry` with the segment-matched client catalog entry as
+// `base` (then a compatible bundled entry, then synthesized instructions on
+// miss), service-tier display metadata indexed across the client catalog,
+// Floway's catalog/upstream model metadata, and resolved client capabilities
+// (see synthesize.ts).
 
+import { readChatGPTSupportsDisabledReasoning } from '../pipelines/chat/openai-responses/lib/persistent-effort.ts';
 import { bundledModelBySlug, resolveCodexCatalog, type CatalogModel, type CodexCatalog, type CodexCatalogCapabilities, type CodexServiceTier } from './catalog.ts';
 import { synthesizeCatalogEntry } from './synthesize.ts';
 import {
@@ -23,18 +25,10 @@ import {
 } from '@floway-dev/gateway-catalog';
 import { selectCodexAutoApprovalModel } from '@floway-dev/gateway-contracts';
 import type { User } from '@floway-dev/gateway-repo';
-
-// The live catalog can differ from the client snapshot. A matching slug
-// alone cannot establish that a route accepts Persistent's disabled effort.
-// https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37
-const supportsDisabledReasoning = (data: unknown): boolean | undefined => {
-  if (typeof data !== 'object' || data === null || !('supportsDisabledReasoning' in data)) return undefined;
-  if (typeof data.supportsDisabledReasoning !== 'boolean') throw new TypeError('Invalid supportsDisabledReasoning flag');
-  return data.supportsDisabledReasoning;
-};
+import { modelSupportsTextChat } from '@floway-dev/upstream-shared';
 
 // Pure transformation: client catalog + addressable entries →
-// codex-shaped catalog (drops unlisted alternates and non-chat kinds).
+// codex-shaped catalog (drops unlisted alternates and models without text chat).
 // Extracted so tests can drive the mapping logic without standing up the
 // addressable-enumeration pipeline.
 export const assembleCodexCatalog = (
@@ -75,14 +69,15 @@ export const assembleCodexCatalog = (
     // publish stay off the codex picker too — they are routable at
     // request time but never surface as their own picker row.
     if (entry.unlisted !== undefined) continue;
-    if (entry.model.kind !== 'chat') continue;
+    if (!modelSupportsTextChat(entry.model)) continue;
     const chatUpstreamModels = entry.contributions
-      .filter(contribution => contribution.model.kind === 'chat')
+      .filter(contribution => modelSupportsTextChat(contribution.model))
       .map(({ upstream, model }) => ({
         upstreamModelId: model.upstreamModelId,
         endpoints: model.endpoints,
-        chat: model.chat,
-        supportsDisabledReasoning: upstream.kind === 'chatgpt' ? supportsDisabledReasoning(model.upstreamData) : undefined,
+        generation: model.generation,
+        supportsDisabledReasoning: readChatGPTSupportsDisabledReasoning(upstream.kind, model.upstreamData),
+        persistentEffort: model.options.openaiResponsesPersistentEffort,
       }));
     // A prefix or rename can hide the catalog slug. Only use an underlying
     // model ID when every candidate points to the same model.

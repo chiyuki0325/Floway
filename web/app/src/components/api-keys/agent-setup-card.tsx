@@ -23,9 +23,15 @@ import { type PiThinkingLevel, piThinkingLevelMap, piThinkingLevels } from '@flo
 import { Combobox, Dropdown, Input, infoLabelSlot, PANE_GAP_CLASS, SECTION_STACK_CLASS, TWO_COLUMN_FORM_CLASS, OutcomeMessageBar, SectionHeader, SwitchSetting } from '@floway-dev/web-ui';
 import type { ClipboardCopy } from '@floway-dev/web-ui';
 import { CodeBlock } from '@floway-dev/web-ui/code-block';
-import { fluentComponents } from '@floway-dev/web-winui';
+import {
+  Button,
+  Field,
+  Option,
+  Tab,
+  TabList,
+  Text,
+} from '@floway-dev/web-winui';
 
-const { Button, Field, Option, Tab, TabList, Text } = fluentComponents;
 type Agent = 'claude' | 'codex' | 'pi' | 'omp';
 type Platform = AgentSetupPlatform;
 // The option that stands for no override. Model overrides reject NUL at the
@@ -198,13 +204,13 @@ function AgentConfigurationFields({ agent, configuration, models, onChange }: {
   const codexModel = configuration.codex.model
     ? models.find(model => model.id === configuration.codex.model)
     : rankAgentSetupModels(models, { family: 'codex' })[0];
-  const effortOptions = codexModel?.chat?.reasoning?.effort?.supported ?? [];
+  const effortOptions = codexModel?.generation?.reasoning?.effort?.supported ?? [];
   const patchPi = (patch: Partial<AgentSetupConfiguration['pi']>) => onChange(current => ({ ...current, pi: { ...current.pi, ...patch } }));
 
   if (agent === 'pi' || agent === 'omp') {
     const connection = configuration[agent];
     const selectedModel = agent === 'pi' && connection.model !== null ? models.find(model => model.id === connection.model) : undefined;
-    const thinking = selectedModel ? piThinkingLevelMap(selectedModel.chat?.reasoning, selectedModel.id) : null;
+    const thinking = selectedModel ? piThinkingLevelMap(selectedModel.generation?.reasoning, selectedModel.id) : null;
     const levels = thinking === null ? piThinkingLevels : thinking.supported ? piThinkingLevels.filter(level => thinking.map[level] !== null) : [];
     const patchConnection = agent === 'pi' ? patchPi : patchOmp;
     return <div className={FIELD_GRID_CLASS}>

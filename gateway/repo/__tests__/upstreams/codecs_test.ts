@@ -36,38 +36,38 @@ test('encodeUpstreamModel is byte-deterministic across property/option orders an
 
   const optionsA = stubUpstreamOptions({
     vendorDialect: 'deepseek',
-    streamItemSerialization: 'always',
+    stripPromptCacheKey: true,
   });
   const optionsB = Object.fromEntries(Object.entries(optionsA).reverse()) as typeof optionsA;
 
   const modelA: UpstreamModel = {
     id: 'gpt-5',
     upstreamModelId: 'gpt-5-wire',
-    kind: 'chat',
+    kind: 'generation',
     limits: { max_output_tokens: 16_384, max_context_window_tokens: 128_000 },
     endpoints: { openaiResponses: {}, openaiChatCompletions: {} },
-    chat: {
+    generation: {
       modalities: { output: ['text'], input: ['text', 'image'] },
       reasoning: { effort: { default: 'medium', supported: ['low', 'medium', 'high'] } },
     },
     opaqueBlobCompatibilityScope: { key: 'shared', bindToUpstream: false },
     options: optionsA,
-    optionOverrides: { vendorDialect: 'deepseek', streamItemSerialization: 'always' },
+    optionOverrides: { vendorDialect: 'deepseek', stripPromptCacheKey: true },
     upstreamData: protoDataA,
   };
 
   const modelB: UpstreamModel = {
     upstreamData: protoDataB,
-    optionOverrides: { streamItemSerialization: 'always', vendorDialect: 'deepseek' },
+    optionOverrides: { stripPromptCacheKey: true, vendorDialect: 'deepseek' },
     options: optionsB,
     opaqueBlobCompatibilityScope: { bindToUpstream: false, key: 'shared' },
-    chat: {
+    generation: {
       reasoning: { effort: { supported: ['low', 'medium', 'high'], default: 'medium' } },
       modalities: { input: ['text', 'image'], output: ['text'] },
     },
     endpoints: { openaiChatCompletions: {}, openaiResponses: {} },
     limits: { max_context_window_tokens: 128_000, max_output_tokens: 16_384 },
-    kind: 'chat',
+    kind: 'generation',
     upstreamModelId: 'gpt-5-wire',
     id: 'gpt-5',
   };
@@ -78,7 +78,7 @@ test('encodeUpstreamModel is byte-deterministic across property/option orders an
 
   const decoded = decodeUpstreamModel(encodedA, 'up_test');
   expect(decoded.options).toEqual(optionsA);
-  expect(decoded.optionOverrides).toEqual({ streamItemSerialization: 'always', vendorDialect: 'deepseek' });
+  expect(decoded.optionOverrides).toEqual({ stripPromptCacheKey: true, vendorDialect: 'deepseek' });
   const upstreamData = decoded.upstreamData as Record<string, unknown>;
   expect(Object.hasOwn(upstreamData, '__proto__')).toBe(true);
   expect(upstreamData['__proto__']).toEqual({ nestedA: 2, nestedZ: 1 });

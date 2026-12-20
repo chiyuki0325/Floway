@@ -25,6 +25,7 @@ import {
   openaiResponsesUnsupportedModelError,
 } from './lib/errors.ts';
 import { openaiResponsesTargetPicker } from './lib/shape.ts';
+import { remapOpenAIResponsesPersistentEffortStage } from './stages/remap-persistent-effort.ts';
 import { routeOpenAIResponsesTargetStage } from './stages/route-target.ts';
 import { runOpenAIResponsesHostedToolsStage } from './stages/run-hosted-tools/index.ts';
 import { shimOpenAIResponsesCompactStage } from './stages/shim-compact.ts';
@@ -32,14 +33,15 @@ import { stampOpenAIResponsesAffinityEgressStage } from './stages/stamp-affinity
 import { openaiResponsesTarget } from './target.ts';
 import { compose, optional } from '@floway-dev/pipeline';
 import { protocolOpSpaces } from '@floway-dev/upstream';
+import { modelSupportsTextOutput } from '@floway-dev/upstream-shared';
 
 export const serializeOpenAIResponsesStreamItemsStage = createSerializeStreamItemsStage('openaiResponses');
 
 export const openaiResponsesRoutingStages = (namePrefix?: string) => [
   createResolveCandidatesStage({
     ...(namePrefix !== undefined ? { name: `${namePrefix}:resolve-candidates` } : {}),
-    kind: 'chat',
-    supports: candidate => openaiResponsesTargetPicker.canServe(candidate.model.endpoints),
+    kind: 'generation',
+    supports: candidate => modelSupportsTextOutput(candidate.model) && openaiResponsesTargetPicker.canServe(candidate.model.endpoints),
     missingModelError: openaiResponsesMissingModelError,
     unsupportedModelError: openaiResponsesUnsupportedModelError,
   }),
@@ -65,6 +67,7 @@ export const openaiResponsesDispatchTail = compose({
   stages: [
     shimOpenAIResponsesCompactStage,
     runOpenAIResponsesHostedToolsStage,
+    remapOpenAIResponsesPersistentEffortStage,
     routeOpenAIResponsesTargetStage.to({
       self: openaiResponsesTarget,
       anthropicMessages: anthropicMessagesTarget,

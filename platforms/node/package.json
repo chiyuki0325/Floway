@@ -8,13 +8,15 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "start": "pnpm --filter @floway-dev/web run build && pnpm run start:built",
+    "start": "pnpm --filter @floway-dev/web run build && pnpm --filter @floway-dev/plugin-sdk run pack-sdk && pnpm run start:built",
     "start:built": "tsx entry.ts"
   },
   "dependencies": {
     "@floway-dev/gateway": "workspace:*",
     "@floway-dev/gateway-contracts": "workspace:*",
     "@floway-dev/gateway-dump": "workspace:*",
+    "@floway-dev/gateway-plugins": "workspace:*",
+    "@floway-dev/gateway-plugins-shared": "workspace:*",
     "@floway-dev/gateway-repo": "workspace:*",
     "@floway-dev/gateway-runtime": "workspace:*",
     "@floway-dev/gateway-scheduled": "workspace:*",
@@ -28,6 +30,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@floway-dev/plugin-sdk": "workspace:*",
     "@floway-dev/test-utils": "workspace:*",
     "@floway-dev/upstream": "workspace:*",
     "@peculiar/x509": "^3.1.0",

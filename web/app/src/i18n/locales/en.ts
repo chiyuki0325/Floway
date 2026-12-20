@@ -67,6 +67,7 @@ const en = {
     },
     upstreams: {
       title: 'Upstreams',
+      breadcrumbLabel: 'Upstreams navigation',
       empty: 'No upstreams configured. Add an upstream to serve models.',
       actions: {
         create: 'New upstream',
@@ -145,7 +146,6 @@ const en = {
         prefixInvalid: 'The prefix must end in /, use only letters, numbers, dots, underscores, hyphens, or slashes, and contain at most {{max, number}} characters.',
         prefixDescription: 'Matched as a literal prefix on incoming model IDs. Must end with /.',
         actions: {
-          back: 'Back to upstreams',
           save: 'Save changes',
           reorder: 'Reorder',
           remove: 'Remove',
@@ -199,6 +199,7 @@ const en = {
         },
         options: {
           inheritedValue: '{{value}} ({{source}})',
+          defaultUnavailable: 'Default unavailable (plugin not loaded)',
           sources: {
             default: 'Default',
             upstream: 'Upstream',
@@ -224,15 +225,6 @@ const en = {
                 deepseek: 'DeepSeek',
                 qwen: 'Alibaba Cloud Model Studio',
                 mistral: 'Mistral',
-              },
-            },
-            streamItemSerialization: {
-              label: 'Serialize streamed blocks',
-              description: 'Deliver interleaved streamed blocks or items one at a time in strict order',
-              details: 'Buffers interleaved blocks in Anthropic Messages and OpenAI Responses streams so each block finishes before the next starts.\nUnder **Auto**, Floway enables this on Anthropic Messages for clients known to break on concurrent blocks (affected versions of Vercel AI SDK Anthropic and Anthropic JS SDK). Switch to **Always** if another client fails on interleaved blocks.',
-              values: {
-                auto: 'Auto',
-                always: 'Always',
               },
             },
             usageCachedTokensAccounting: {
@@ -268,11 +260,6 @@ const en = {
                 'rewrite-disallowed': 'Rewrite disallowed to user',
                 'rewrite-all': 'Rewrite all to user',
               },
-            },
-            disableReasoningOnForcedToolChoice: {
-              label: 'Disable reasoning on forced tool choice',
-              description: 'Turn off reasoning when `tool_choice` forces a tool call',
-              details: 'Many upstreams reject requests that combine reasoning with a forced tool call.\nWhen enabled, Floway turns off reasoning before forwarding across Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, and Gemini.',
             },
             emptyToolsToolChoiceNone: {
               label: 'Set tool choice to none when tools are empty',
@@ -364,6 +351,16 @@ const en = {
               values: {
                 preserve: 'Preserve client',
                 'force-false': 'Force false',
+              },
+            },
+            openaiResponsesPersistentEffort: {
+              label: 'Codex persistent mode mapping',
+              description: 'Expose Codex’s `persistent` reasoning preset for non-native models and choose the mapped effort',
+              details: 'Codex’s Persistent mode sends `reasoning.effort: "disabled"` on the OpenAI Responses wire. Models that natively support Persistent always pass it through unchanged and are unaffected by this option.\nFor non-native models, **Disabled** hides Persistent from Codex’s catalog and leaves requests untouched. **Native** exposes Persistent and maps `"disabled"` to the model’s default effort (or omits effort when none is declared). **Highest thinking effort** maps `"disabled"` to the highest real thinking effort declared on the model. Choosing or entering a specific effort rewrites `"disabled"` to that effort across Responses, Chat Completions, Anthropic Messages, and Gemini.',
+              values: {
+                off: 'Disabled',
+                default: 'Native',
+                highest: 'Highest thinking effort',
               },
             },
             anthropicMessagesWebSearch: {
@@ -508,9 +505,8 @@ const en = {
           visibleHint: 'When off, the alias is omitted from /v1/models but can still be requested by name.',
         },
         kind: {
-          chat: 'Chat',
+          generation: 'Generation',
           embedding: 'Embedding',
-          image: 'Image',
           rerank: 'Rerank',
           transcription: 'Transcription',
           decision: 'Decision',
@@ -619,10 +615,12 @@ const en = {
         },
         decisionPath: 'Path override',
         decisionPathHint: 'Leave blank to use the protocol default.',
+        decisionPathReadOnly: 'API path',
         decisionProtocol: 'Decision protocol',
         decisionTarget: 'Decision target',
         rerankPath: 'Path override',
         rerankPathHint: 'Leave blank to use the protocol default.',
+        rerankPathReadOnly: 'API path',
         rerankProtocol: 'Rerank protocol',
         rerankProtocols: {
           'cohere-v1': 'Cohere v1',
@@ -656,9 +654,8 @@ const en = {
         source: 'Config',
         kind: 'Kind',
         kindValue: {
-          chat: 'Chat',
+          generation: 'Generation',
           embedding: 'Embedding',
-          image: 'Image',
           transcription: 'Transcription',
           rerank: 'Rerank',
           decision: 'Decision',
@@ -757,6 +754,8 @@ const en = {
         options: 'Model options',
         invalidEffort: 'Reasoning effort must include at least one supported level, and its default must be one of those levels.',
         invalidBudget: 'Maximum reasoning budget must be greater than or equal to the minimum.',
+        imageEndpointRequiresImageOutput: 'Models with OpenAI Images endpoints must include image output modality.',
+        imageOnlyEndpointsDisallowTextOutput: 'Models with only OpenAI Images endpoints cannot include text output modality.',
         upstreamIdRequired: 'Enter an upstream model ID.',
         endpointsRequired: 'Select at least one supported endpoint.',
         rerankTargetRequired: 'Select a Rerank target for this endpoint.',
@@ -1809,6 +1808,144 @@ const en = {
       confirmTitle: 'Confirm import',
       confirmMessage: 'All existing data will be deleted first.',
     },
+    plugins: {
+      title: 'Plugins',
+      breadcrumbLabel: 'Plugins breadcrumb',
+      empty: 'No plugins installed.',
+      list: {
+        ariaLabel: 'Plugins',
+        usedBySummary: '{{first}} and {{count, number}} more',
+      },
+      switcher: {
+        placeholder: 'Switch plugin',
+        empty: 'No matching plugins',
+        clearFilter: 'Clear filter',
+        triggerAriaLabel: 'Switch plugin, current: {{name}}',
+      },
+      actions: {
+        install: 'Install',
+        update: 'Update',
+        chooseAnother: 'Choose another file',
+        download: 'Download',
+        uninstall: 'Uninstall',
+        uninstallInUse: 'Uninstall (in use)',
+        toggleNamed: 'Toggle {{name}}',
+        actionsNamed: 'Actions for {{name}}',
+      },
+      install: {
+        title: 'Install plugin',
+        description: 'Install or update from a `.flwplg` archive',
+        updateTitle: 'Update plugin',
+        validating: 'Validating {{name}}…',
+        versionTransition: '{{from}} → {{to}}',
+        toast: {
+          pending: 'Installing {{name}}',
+          success: 'Installed {{name}}',
+          updatePending: 'Updating {{name}}',
+          updateSuccess: 'Updated {{name}}',
+        },
+      },
+      issues: {
+        incompatible: {
+          short: 'Incompatible',
+          title: 'Incompatible with this Floway version',
+          detail: 'Requests and settings for this plugin are paused. Install an updated `.flwplg` archive.',
+        },
+        failedToStart: {
+          short: 'Failed to start',
+          title: 'Plugin failed to start',
+          detail: 'Requests for this plugin are unavailable until a working `.flwplg` archive is installed.',
+        },
+        uiUnavailable: {
+          short: 'Settings UI unavailable',
+          title: 'Settings UI unavailable',
+          detail: 'Traffic continues normally, while upstream settings are read-only until this plugin is updated.',
+        },
+        updateRecommended: {
+          short: 'Update recommended',
+          title: 'Plugin update recommended',
+          detail: 'Some host interfaces changed since this archive was built. Install a rebuilt `.flwplg` archive when convenient.',
+        },
+        partial: {
+          short: 'Partially available',
+          title: 'Plugin is partially available',
+          detail: 'Some plugin features could not load on this Floway version.',
+        },
+      },
+      detail: {
+        documentTitle: 'Plugin',
+        enabled: 'Enabled',
+        enabledDescription: 'Disabling this plugin disables the features it provides',
+        about: 'About',
+        pluginId: 'Plugin ID',
+        version: 'Version',
+        author: 'Author',
+        description: 'Description',
+        provides: 'Provides',
+        usedBy: 'Used by',
+        usedByNone: 'None',
+        issues: 'Issues',
+        sectionActions: 'Actions',
+        downloadDescription: 'Save the installed `.flwplg` archive',
+        uninstallUsedBy: 'Used by {{upstreams}}',
+      },
+      diagnostics: {
+        errorCount_one: '{{count, number}} error',
+        errorCount_other: '{{count, number}} errors',
+        warningCount_one: '{{count, number}} warning',
+        warningCount_other: '{{count, number}} warnings',
+        side: {
+          server: 'Server',
+          web: 'Web',
+        },
+      },
+      toast: {
+        toggle: {
+          pending: 'Updating {{name}}',
+          enabled: 'Enabled {{name}}',
+          disabled: 'Disabled {{name}}',
+        },
+        uninstall: {
+          pending: 'Uninstalling {{name}}',
+          success: 'Uninstalled {{name}}',
+        },
+      },
+      uninstallDialog: {
+        title: 'Uninstall plugin',
+        message: 'Uninstall {{name}}?',
+      },
+      degraded: {
+        upstreamSummary: 'Plugin unavailable',
+        uiUnavailableSummary: 'Settings UI unavailable',
+        modelsUnavailable: 'Unavailable',
+        upstreamTooltip: 'The plugin for this upstream is disabled or incompatible.',
+        bannerTitle: 'Plugin for {{name}} is unavailable',
+        bannerDescription: 'The plugin for this upstream is disabled or incompatible. Saved configuration is shown read-only below.',
+        uiUnavailableBannerTitle: 'Settings UI for {{name}} is unavailable',
+        uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
+        configPreview: 'Saved configuration',
+      },
+      errorBoundary: {
+        title: 'Plugin UI failed to render',
+        description: 'This plugin failed to render its configuration view. Saved configuration is shown read-only below.',
+      },
+      syncError: {
+        title: 'Plugin UI sync failed',
+        detail: 'Could not sync plugin UI bundles from the server: {{message}}',
+      },
+      development: {
+        title: 'Development',
+        agentPromptTitle: 'Agent prompt',
+        agentPromptDescription: 'Give a coding agent instructions to build plugins for this instance',
+        sdkTitle: 'Download Plugin SDK',
+        sdkSize: '{{size, bytes}}',
+        unavailable: 'Run `pnpm run build:plugin-sdk` to package `@floway-dev/plugin-sdk` for this build',
+        toast: {
+          downloadPending: 'Downloading {{filename}}',
+          downloadSuccess: 'Downloaded {{filename}}',
+        },
+      },
+    },
     settings: {
       account: {
         title: 'Settings',
@@ -1913,6 +2050,14 @@ const en = {
         earlyStreamResponse: {
           title: 'Early streaming HTTP response',
           description: 'If the upstream has not responded within 5s, send HTTP 200 SSE headers and keep-alives to prevent timeouts; later upstream errors arrive as SSE events',
+        },
+        streamItemSerialization: {
+          title: 'Serialize streamed blocks',
+          description: 'Buffer interleaved blocks in Anthropic Messages and OpenAI Responses streams so each finishes before the next starts; Auto enables this for known affected SDKs',
+          options: {
+            auto: 'Auto',
+            always: 'Always',
+          },
         },
         openaiResponsesPingKeepAlive: {
           title: 'OpenAI Responses SSE ping keep-alive',

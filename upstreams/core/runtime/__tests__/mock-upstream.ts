@@ -7,6 +7,7 @@ import {
   UPSTREAM_OPENAI_RESPONSES_REQUEST,
   UPSTREAM_REQUEST,
   upstreamSpace,
+  type ProtocolOperationResult,
   type UpstreamPipelineMap,
 } from '../src/pipeline/space.ts';
 import { attachAnthropicBetaHeaderStage } from '../src/pipeline/stages/attach-anthropic-beta-header.ts';
@@ -18,17 +19,16 @@ import {
   createDecodeOpenAIResponsesStage,
   createDecodeProtocolResponseStage,
 } from '../src/pipeline/stages/decode-protocol-response.ts';
-import { createManageOpenAIResponsesSessionStage } from '../src/pipeline/stages/manage-openai-responses-session.ts';
+import { createManageOpenAIResponsesSessionBranch } from '../src/pipeline/stages/manage-openai-responses-session.ts';
 import { readHttpResponseStage } from '../src/pipeline/stages/read-http-response.ts';
 import { sendHttpStage } from '../src/pipeline/stages/send-http.ts';
 import {
   upstreamRegistry,
-  type UpstreamCatalogMode,
   type UpstreamRegistration,
 } from '../src/registry.ts';
 import { STUB_UPSTREAM_OPTIONS } from './testing.ts';
 import type { TextValue } from '@floway-dev/json-shared';
-import { compose, required, type HttpHeaders } from '@floway-dev/pipeline';
+import { compose, defineTerminal, required, type HttpHeaders } from '@floway-dev/pipeline';
 import type { ModelPricing } from '@floway-dev/pricing';
 import { DEFAULT_DECISION_PATHS } from '@floway-dev/protocols/decision';
 import type { GeminiCountTokensPayload } from '@floway-dev/protocols/gemini-generate-content';
@@ -46,6 +46,7 @@ import {
   requireDecisionTarget,
   requireRerankTarget,
   resolveEffectiveOptions,
+  type UpstreamCatalogMode,
   type UpstreamKind,
   type UpstreamModel,
   type UpstreamModelConfig,
@@ -70,7 +71,7 @@ export interface MockModelListItem {
   readonly kind?: UpstreamModel['kind'];
   readonly endpoints?: ModelEndpoints;
   readonly limits?: ModelLimits;
-  readonly chat?: UpstreamModel['chat'];
+  readonly generation?: UpstreamModel['generation'];
   readonly pricing?: ModelPricing;
   readonly rerankTarget?: UpstreamModel['rerankTarget'];
   readonly decisionTarget?: UpstreamModel['decisionTarget'];
@@ -175,34 +176,64 @@ export const createMockHttpPipelines = (namePrefix = 'mock'): UpstreamPipelineMa
     request: { ...UPSTREAM_OPENAI_RESPONSES_REQUEST, 'inbound.http.headers': required },
     response: OPERATION_RESPONSE,
     stages: [
-      createManageOpenAIResponsesSessionStage({
+      createManageOpenAIResponsesSessionBranch({
         name: `${namePrefix}:${PROTOCOL_OPS.openaiResponses.slug}:manage-session`,
-        resolveRetentionSeconds: (upstream, model) =>
+        resolveRetentionSeconds: ({ upstream, model }) =>
           model.options.openaiResponsesStore === 'force-false'
             ? 0
             : (readMockConfig(upstream.config).openaiResponsesRetentionSeconds ?? 0),
-        resolveScopeKey: upstream => {
+        resolveScopeKey: ({ upstream }) => {
           const config = readMockConfig(upstream.config);
           return JSON.stringify([joinBaseAndPath(config.baseUrl, '/responses'), config.apiKey ?? '']);
         },
-      }),
-      buildMockHttpRequest('openaiResponses', ({ model, payload, action }, config) => {
-        const isCompact = action === 'compact';
-        return {
-          url: joinBaseAndPath(config.baseUrl, isCompact ? '/responses/compact' : '/responses'),
-          method: 'POST',
-          headers: mockHeaders(config),
-          body: {
-            kind: 'json',
-            value: isCompact
-              ? { ...toCompactPayloadShape(payload), model: model.upstreamModelId }
-              : { ...payload, stream: true, model: model.upstreamModelId },
+        resolveWebSocketEnabled: () => false,
+      }).to({
+        ws: compose({
+          name: `${namePrefix}:${PROTOCOL_OPS.openaiResponses.slug}:ws`,
+          spaces: [upstreamSpace, protocolOpSpaces.openaiResponses],
+          request: {
+            ...UPSTREAM_OPENAI_RESPONSES_REQUEST,
+            'inbound.http.headers': required,
+            'outbound.ws.connectionKey': required,
           },
-        };
+          response: OPERATION_RESPONSE,
+          stages: [
+            defineTerminal({
+              name: `${namePrefix}:${PROTOCOL_OPS.openaiResponses.slug}:ws-unreachable`,
+              request: {},
+              response: { response: required<ProtocolOperationResult<'openaiResponses'>>() },
+              execute: async () => {
+                throw new Error('Mock upstream does not support outbound WebSocket');
+              },
+            }),
+          ],
+        }),
+        http: compose({
+          name: `${namePrefix}:${PROTOCOL_OPS.openaiResponses.slug}:http`,
+          spaces: [upstreamSpace, protocolOpSpaces.openaiResponses],
+          request: { ...UPSTREAM_OPENAI_RESPONSES_REQUEST, 'inbound.http.headers': required },
+          response: OPERATION_RESPONSE,
+          stages: [
+            buildMockHttpRequest('openaiResponses', ({ model, payload, action }, config) => {
+              const isCompact = action === 'compact';
+              return {
+                url: joinBaseAndPath(config.baseUrl, isCompact ? '/responses/compact' : '/responses'),
+                method: 'POST',
+                headers: mockHeaders(config),
+                body: {
+                  kind: 'json',
+                  value: isCompact
+                    ? { ...toCompactPayloadShape(payload), model: model.upstreamModelId }
+                    : { ...payload, stream: true, model: model.upstreamModelId },
+                },
+              };
+            }),
+            createDecodeOpenAIResponsesStage(),
+            readHttpResponseStage,
+            sendHttpStage,
+          ],
+        }),
       }),
-      createDecodeOpenAIResponsesStage(),
-      readHttpResponseStage,
-      sendHttpStage,
     ],
   }),
 
@@ -421,7 +452,7 @@ const projectMockManualModels = (
     kind: model.kind,
     endpoints: model.endpoints ?? config.endpoints ?? { openaiChatCompletions: {} },
     limits: model.limits ?? {},
-    ...(model.chat !== undefined ? { chat: model.chat } : {}),
+    ...(model.generation !== undefined ? { generation: model.generation } : {}),
     ...(model.pricing !== undefined ? { pricing: model.pricing } : {}),
     ...(model.rerankTarget !== undefined ? { rerankTarget: model.rerankTarget } : {}),
     ...(model.decisionTarget !== undefined ? { decisionTarget: model.decisionTarget } : {}),
@@ -441,10 +472,10 @@ const projectMockAutoModels = (
     id: item.id,
     upstreamModelId: item.id,
     ...(item.display_name !== undefined ? { display_name: item.display_name } : {}),
-    kind: item.kind ?? 'chat',
+    kind: item.kind ?? 'generation',
     endpoints: item.endpoints ?? config.endpoints ?? { openaiChatCompletions: {} },
     limits: item.limits ?? {},
-    ...(item.chat !== undefined ? { chat: item.chat } : {}),
+    ...(item.generation !== undefined ? { generation: item.generation } : {}),
     ...(item.pricing !== undefined ? { pricing: item.pricing } : {}),
     ...(item.rerankTarget !== undefined ? { rerankTarget: item.rerankTarget } : {}),
     ...(item.decisionTarget !== undefined ? { decisionTarget: item.decisionTarget } : {}),

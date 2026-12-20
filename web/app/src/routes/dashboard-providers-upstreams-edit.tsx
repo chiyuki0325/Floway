@@ -3,12 +3,13 @@ import { redirect } from 'react-router';
 import { api, callApi } from '../api/client';
 import { loadEditorAux } from '../components/upstream-editor/data';
 import { UpstreamEditorPage } from '../components/upstream-editor/page';
+import { ensureUpstreamKindsResolved, preloadUpstreamKindEditor } from '../upstreams';
 import type { Route } from './+types/dashboard-providers-upstreams-edit';
-import { dashboardWorkspaceHandle } from './dashboard-route-handle';
+import { dashboardWorkspaceSubpageHandle } from './dashboard-route-handle';
 import { requireDashboardUser } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
 
-export const handle = dashboardWorkspaceHandle;
+export const handle = dashboardWorkspaceSubpageHandle('/dashboard/providers/upstreams');
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   await requireDashboardUser();
@@ -18,7 +19,11 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   }
   if (recordResult.error) throw new Error(recordResult.error.message);
   if (recordResult.data.editLevel === 'off' && !recordResult.data.view) throw redirect('/dashboard/providers/upstreams');
-  const aux = await loadEditorAux(params.id);
+  const [, , aux] = await Promise.all([
+    ensureUpstreamKindsResolved([recordResult.data.kind]),
+    preloadUpstreamKindEditor(recordResult.data.kind),
+    loadEditorAux(params.id),
+  ]);
   return {
     ...aux,
     view: recordResult.data.view,

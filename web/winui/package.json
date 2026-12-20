@@ -13,6 +13,14 @@
       "import": "./src/css.ts",
       "types": "./src/css.ts"
     },
+    "./gallery": {
+      "import": "./src/gallery.ts",
+      "types": "./src/gallery.ts"
+    },
+    "./unocss-config": {
+      "import": "./src/unocss-config.ts",
+      "types": "./src/unocss-config.ts"
+    },
     "./testing": {
       "import": "./__tests__/testing/index.ts",
       "types": "./__tests__/testing/index.ts"

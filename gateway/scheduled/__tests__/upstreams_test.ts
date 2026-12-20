@@ -157,3 +157,75 @@ test('isolates per-upstream failures and aggregates errors while letting healthy
 
   expect((await repo.upstreams.getById('up_ok'))?.state).toEqual({ healthy: true });
 });
+
+test('skips upstreams whose kind is not registered in upstreamRegistry', async () => {
+  await repo.upstreams.insert({
+    upstream: buildMockUpstreamRecord({ id: 'up_missing_plugin', kind: 'unloaded-plugin', usageRefreshIntervalMinutes: 5 }),
+  });
+  await repo.upstreams.insert({
+    upstream: buildMockUpstreamRecord({ id: 'up_present', kind: 'copilot', usageRefreshIntervalMinutes: 5 }),
+  });
+
+  const seen: string[] = [];
+  await withMockUpstreamRegistrations([
+    createMockUpstreamRegistration({
+      kind: 'copilot',
+      runScheduledTask: async record => {
+        seen.push(record.id);
+      },
+    }),
+  ], async () => {
+    await runUpstreamScheduledTasks('TEST');
+  });
+
+  expect(seen).toEqual(['up_present']);
+});
+
+test('groups scheduled tasks by kind sequentially when withUpstreamKind is provided', async () => {
+  await repo.upstreams.insert({
+    upstream: buildMockUpstreamRecord({ id: 'up_a1', kind: 'copilot', usageRefreshIntervalMinutes: 5 }),
+  });
+  await repo.upstreams.insert({
+    upstream: buildMockUpstreamRecord({ id: 'up_b1', kind: 'chatgpt', usageRefreshIntervalMinutes: 5 }),
+  });
+  await repo.upstreams.insert({
+    upstream: buildMockUpstreamRecord({ id: 'up_a2', kind: 'copilot', usageRefreshIntervalMinutes: 5 }),
+  });
+
+  const activeKinds = new Set<string>();
+  const leasedKinds: string[] = [];
+  const ranIds: string[] = [];
+  let maxConcurrentKinds = 0;
+
+  await withMockUpstreamRegistrations([
+    createMockUpstreamRegistration({
+      kind: 'copilot',
+      runScheduledTask: async record => {
+        expect(activeKinds.has('copilot')).toBe(true);
+        ranIds.push(record.id);
+      },
+    }),
+    createMockUpstreamRegistration({
+      kind: 'chatgpt',
+      runScheduledTask: async record => {
+        expect(activeKinds.has('chatgpt')).toBe(true);
+        ranIds.push(record.id);
+      },
+    }),
+  ], async () => {
+    await runUpstreamScheduledTasks('TEST', async (kind, fn) => {
+      leasedKinds.push(kind);
+      activeKinds.add(kind);
+      maxConcurrentKinds = Math.max(maxConcurrentKinds, activeKinds.size);
+      try {
+        return await fn();
+      } finally {
+        activeKinds.delete(kind);
+      }
+    });
+  });
+
+  expect(leasedKinds).toEqual(['copilot', 'chatgpt']);
+  expect(maxConcurrentKinds).toBe(1);
+  expect(ranIds.toSorted()).toEqual(['up_a1', 'up_a2', 'up_b1']);
+});

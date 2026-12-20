@@ -23,9 +23,14 @@ import {
 import { type BillingMetric, type ModelPricing, type ModelPricingIssue, PRICING_AXES } from '@floway-dev/pricing';
 import type { ModelKind } from '@floway-dev/upstream-shared';
 import { EmptyState, Dropdown, Input, PANE_GAP_CLASS, TWO_COLUMN_FORM_CLASS, OutcomeMessageBar, SectionHeader, TooltipIconButton, TruncationTooltip } from '@floway-dev/web-ui';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Button, Field, List, ListItem, Option, Text } = fluentComponents;
+import {
+  Button,
+  Field,
+  List,
+  ListItem,
+  Option,
+  Text,
+} from '@floway-dev/web-winui';
 
 // Rates stay raw text: parsing to a number here would round sub-cent rates
 // before they ever reached the protocol.
@@ -80,11 +85,12 @@ const issueAffectsEntry = (issue: ModelPricingIssue, index: number): boolean => 
   return true;
 };
 
-export function PricingEditor({ kind, onChange, readOnly, supportsImageOutput, value }: {
+export function PricingEditor({ hasImageEndpoint, kind, onChange, readOnly, supportsImageOutput, value }: {
+  hasImageEndpoint: boolean;
   kind: ModelKind;
   onChange: (value: ModelPricing | undefined) => void;
   readOnly: boolean;
-  supportsImageOutput?: boolean | undefined;
+  supportsImageOutput: boolean;
   value: ModelPricing | undefined;
 }) {
   const { t } = useTranslation();
@@ -102,8 +108,11 @@ export function PricingEditor({ kind, onChange, readOnly, supportsImageOutput, v
   const selectedIndex = selectedDraftIndex === -1 ? 0 : selectedDraftIndex;
   const active = drafts[selectedIndex];
   const fields = useMemo(
-    () => visiblePricingFields(drafts, kind, { supportsImageOutput: supportsImageOutput === true }),
-    [drafts, kind, supportsImageOutput],
+    () => visiblePricingFields(drafts, kind, {
+      hasImageEndpoint,
+      supportsImageOutput,
+    }),
+    [drafts, hasImageEndpoint, kind, supportsImageOutput],
   );
   const issues = useMemo(() => collectDraftIssues(drafts, value), [drafts, value]);
   const baseIndex = drafts.findIndex(isBaseEntry);

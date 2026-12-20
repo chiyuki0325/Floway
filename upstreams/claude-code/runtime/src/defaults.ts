@@ -15,12 +15,10 @@ import type { UpstreamOptionDefaults } from '@floway-dev/upstream';
 //   Stripping it here would route billing away from the user's plan.
 export const CLAUDE_CODE_DEFAULT_OPTIONS: UpstreamOptionDefaults = {
   vendorDialect: 'standard',
-  streamItemSerialization: 'auto',
   usageCachedTokensAccounting: 'auto',
   stripPromptCacheKey: false,
   instructionRole: 'preserve',
   inlineSystem: 'rewrite-disallowed',
-  disableReasoningOnForcedToolChoice: false,
   emptyToolsToolChoiceNone: false,
   openaiChatCompletionsCustomTools: 'native',
   openaiResponsesCompaction: 'shim',
@@ -32,6 +30,7 @@ export const CLAUDE_CODE_DEFAULT_OPTIONS: UpstreamOptionDefaults = {
   openaiResponsesStandaloneToolOutput: 'native',
   openaiResponsesNullUnresolvedFunctionCallNamespace: true,
   openaiResponsesStore: 'preserve',
+  openaiResponsesPersistentEffort: { preset: 'off' },
   anthropicMessagesWebSearch: 'native',
   anthropicMessagesStripBillingAttribution: false,
   geminiGenerateContentWebSearch: 'native',

@@ -12,13 +12,13 @@ import {
 
 const uiTextEditorActive = isUiTextEditorEnabled();
 
-await initI18n({
+export const i18nReady = initI18n({
   loadLocale,
+  bindI18nStore: 'added',
   ...(uiTextEditorActive
     ? {
         postProcessor: uiTextEditorPostProcessor,
         postProcessNames: [UI_TEXT_EDITOR_POST_PROCESSOR_NAME],
-        bindI18nStore: 'added',
       }
     : {}),
 });

@@ -30,7 +30,7 @@ const listed = (id: string): UpstreamModelConfig => ({
   upstreamModelId: id,
   publicModelId: id,
   display_name: id,
-  kind: 'chat',
+  kind: 'generation',
   endpoints: { openaiResponses: {} },
 });
 
@@ -44,6 +44,7 @@ const customRecord = upstreamRecord('up_custom', {
     ingressHeadersRules: [],
     modelsFetch: { enabled: false, authStyle: 'bearer' },
     openaiResponsesRetentionSeconds: 0,
+    openaiResponsesWebSocket: false,
   },
   manual_models: [listed('model-a')],
   state: null,

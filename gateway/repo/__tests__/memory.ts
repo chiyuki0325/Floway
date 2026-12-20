@@ -39,6 +39,7 @@ import type {
   PerformanceRepo,
   PerformanceOverviewQueryOptions,
   PerformanceSliceQuery,
+  PluginsRepo,
   ProxyBackoffRepo,
   ProxyDialBackoffPolicy,
   ProxyRecord,
@@ -62,6 +63,8 @@ import type {
   SessionsRepo,
   StoredOpenAIResponsesItem,
   StoredOpenAIResponsesSnapshot,
+  StoredPluginEvaluation,
+  StoredPluginRecord,
   StoredUpstreamMeta,
   StoredUpstreamRecord,
   UpstreamCatalogFilter,
@@ -101,7 +104,7 @@ import {
   type AgentSetupRenewal,
   type AgentSetupRepository,
   AgentSetupTokenCollisionError,
-} from '@floway-dev/gateway-agent-setup';
+} from '@floway-dev/gateway-agent-setup-shared';
 import {
   assertWebSearchBackendName,
   type ClientSettingsOverrides,
@@ -2033,6 +2036,68 @@ class MemoryScheduledMaintenanceRepo implements ScheduledMaintenanceRepo {
   }
 }
 
+class MemoryPluginsRepo implements PluginsRepo {
+  private readonly store = new Map<string, StoredPluginRecord>();
+
+  list(): Promise<StoredPluginRecord[]> {
+    return Promise.resolve(
+      [...this.store.values()]
+        .map(record => ({ ...record }))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+    );
+  }
+
+  getById(id: string): Promise<StoredPluginRecord | null> {
+    const record = this.store.get(id);
+    return Promise.resolve(record ? { ...record } : null);
+  }
+
+  insert(record: StoredPluginRecord): Promise<boolean> {
+    if (this.store.has(record.id)) return Promise.resolve(false);
+    this.store.set(record.id, { ...record });
+    return Promise.resolve(true);
+  }
+
+  update(record: StoredPluginRecord): Promise<boolean> {
+    const existing = this.store.get(record.id);
+    if (!existing) return Promise.resolve(false);
+    this.store.set(record.id, {
+      ...record,
+      createdAt: existing.createdAt,
+    });
+    return Promise.resolve(true);
+  }
+
+  updateEvaluation(
+    id: string,
+    sha256: string,
+    evaluation: StoredPluginEvaluation,
+  ): Promise<boolean> {
+    const existing = this.store.get(id);
+    if (!existing || existing.sha256 !== sha256) return Promise.resolve(false);
+    this.store.set(id, {
+      ...existing,
+      archiveIncompatible: evaluation.archiveIncompatible,
+      archiveDiagnosticsJson: evaluation.archiveDiagnosticsJson,
+      serverStatus: evaluation.serverStatus,
+      serverDiagnosticsJson: evaluation.serverDiagnosticsJson,
+      serverCompatFingerprint: evaluation.serverCompatFingerprint,
+    });
+    return Promise.resolve(true);
+  }
+
+  setEnabled(id: string, enabled: boolean, updatedAt: string): Promise<boolean> {
+    const existing = this.store.get(id);
+    if (!existing) return Promise.resolve(false);
+    this.store.set(id, { ...existing, enabled, updatedAt });
+    return Promise.resolve(true);
+  }
+
+  deleteById(id: string): Promise<boolean> {
+    return Promise.resolve(this.store.delete(id));
+  }
+}
+
 class MemoryExpirationSweepsRepo implements ExpirationSweepsRepo {
   private readonly rows = new Map<string, MemoryExpirationSweepRow>();
 
@@ -2523,6 +2588,7 @@ export class InMemoryRepo implements Repo {
   expirationSweeps: ExpirationSweepsRepo;
   scheduledMaintenance: ScheduledMaintenanceRepo;
   agentSetup: AgentSetupRepository;
+  plugins: PluginsRepo;
 
   readUserDirectory(): Promise<UserDirectory> {
     const users = this.users.snapshot();
@@ -2574,5 +2640,6 @@ export class InMemoryRepo implements Repo {
     this.upstreamResponsesState = new MemoryUpstreamResponsesStateRepo();
     this.spilledFiles = new MemorySpilledFilesRepo();
     this.agentSetup = new MemoryAgentSetupRepo();
+    this.plugins = new MemoryPluginsRepo();
   }
 }

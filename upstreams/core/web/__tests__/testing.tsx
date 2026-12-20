@@ -6,7 +6,6 @@ import { upstreamWebZhHans } from '../src/locales/zh-Hans';
 import {
   registerUpstreamWebRegistrations,
   replaceUpstreamWebRegistrationsForTesting,
-  snapshotUpstreamWebRegistryForTesting,
   type AnyUpstreamWebRegistration,
   type UpstreamWebRegistration,
 } from '../src/registration';
@@ -23,6 +22,7 @@ import {
   UPSTREAM_OPTION_SPECS,
   type UpstreamKind,
   type UpstreamOptionDefaults,
+  type UpstreamOptionSpec,
 } from '@floway-dev/upstream-shared';
 import { initTestI18n } from '@floway-dev/web-i18n/testing';
 import { installDomTestEnvironment } from '@floway-dev/web-lib/testing';
@@ -30,10 +30,12 @@ import { uiEn } from '@floway-dev/web-ui/locales/en';
 import { uiZhHans } from '@floway-dev/web-ui/locales/zh-Hans';
 
 const optionDefaults = Object.fromEntries(UPSTREAM_OPTION_IDS.map(id => {
-  const spec = UPSTREAM_OPTION_SPECS[id];
+  const spec = UPSTREAM_OPTION_SPECS[id] as UpstreamOptionSpec;
   if (spec.kind === 'boolean') return [id, false];
   if (spec.kind === 'enum') return [id, spec.values[0]];
-  return [id, ''];
+  if (spec.kind === 'presetOrString') return [id, { preset: spec.presets[0] }];
+  if (spec.kind === 'string') return [id, ''];
+  return [id, 0];
 })) as UpstreamOptionDefaults;
 
 const commonRecordFields = {
@@ -173,6 +175,7 @@ export const createMockUpstreamWebRegistration = <Kind extends UpstreamKind>(
   overrides: Partial<AnyUpstreamWebRegistration> = {},
 ): AnyUpstreamWebRegistration => ({
   kind,
+  catalogMode: 'hybrid',
   defaultName: `Mock ${kind}`,
   displayName: `Mock ${kind}`,
   icon: { kind: 'component', Component: ServerRegular },
@@ -192,8 +195,7 @@ export const withMockUpstreamWebRegistrations = <T,>(
   registrations: readonly AnyUpstreamWebRegistration[],
   run: () => T,
 ): T => {
-  const previous = snapshotUpstreamWebRegistryForTesting();
-  replaceUpstreamWebRegistrationsForTesting(registrations);
+  const previous = replaceUpstreamWebRegistrationsForTesting(registrations);
   let restored = false;
   const restore = () => {
     if (restored) return;

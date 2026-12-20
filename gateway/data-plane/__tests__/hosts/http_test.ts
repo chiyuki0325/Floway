@@ -122,6 +122,7 @@ describe('servePipelineHttp & DumpAccumulator', () => {
         authorization: 'Bearer secret-key',
         'x-api-key': 'secret-anthropic',
         'x-goog-api-key': 'secret-gemini',
+        'x-floway-admin-key': 'secret-admin-key',
         'x-floway-session': 'secret-session',
         'x-custom-pass': 'kept',
         'content-type': 'application/json',
@@ -133,7 +134,7 @@ describe('servePipelineHttp & DumpAccumulator', () => {
     expect(await res.text()).toBe('{"ok":true,"id":9007199254740993}');
     await Promise.allSettled(bg);
 
-    for (const authHeader of ['authorization', 'x-api-key', 'x-goog-api-key', 'x-floway-session']) {
+    for (const authHeader of ['authorization', 'x-api-key', 'x-goog-api-key', 'x-floway-admin-key', 'x-floway-session']) {
       expect(observedHeaders.some(([name]) => name.toLowerCase() === authHeader)).toBe(false);
     }
     expect(observedHeaders).toContainEqual(['x-custom-pass', 'kept']);
@@ -555,6 +556,7 @@ describe('parseHttpRequestBody', () => {
         { name: 'tag[]', value: 'b' },
         {
           name: 'file',
+          contentType: 'audio/wav',
           value: {
             name: 'clip.wav',
             mediaType: 'audio/wav',
@@ -607,5 +609,33 @@ describe('parseHttpRequestBody', () => {
       'multipart/form-data; boundary=missing-boundary',
     );
     expect(malformed).toEqual({ kind: 'text', text: 'not-a-multipart-body' });
+
+    // Non-filename JSON & binary parts and explicit vs omitted Content-Type on file parts.
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    const chunks = [
+      textEncoder.encode('--S1\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n{"model":"m"}\r\n'),
+      textEncoder.encode('--S1\r\nContent-Disposition: form-data; name="typed-bin"\r\nContent-Type: image/png\r\n\r\n'),
+      pngBytes,
+      textEncoder.encode('\r\n--S1\r\nContent-Disposition: form-data; name="raw-bin"\r\n\r\n'),
+      pngBytes,
+      textEncoder.encode('\r\n--S1\r\nContent-Disposition: form-data; name="plain-file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--S1--\r\n'),
+    ];
+    const totalLen = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+    const systemOneRaw = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const chunk of chunks) {
+      systemOneRaw.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const systemOneParsed = await parseHttpRequestBody(systemOneRaw, 'multipart/form-data; boundary=S1');
+    expect(systemOneParsed).toEqual({
+      kind: 'multipart',
+      parts: [
+        { name: 'request', contentType: 'application/json', value: '{"model":"m"}' },
+        { name: 'typed-bin', contentType: 'image/png', value: { name: '', mediaType: 'image/png', bytes: pngBytes } },
+        { name: 'raw-bin', value: { name: '', mediaType: 'application/octet-stream', bytes: pngBytes } },
+        { name: 'plain-file', contentType: 'text/plain', value: { name: 'a.txt', mediaType: 'text/plain', bytes: textEncoder.encode('hi') } },
+      ],
+    });
   });
 });

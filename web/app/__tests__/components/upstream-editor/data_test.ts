@@ -4,12 +4,18 @@ import type { UpstreamRecord } from '../../../src/api/types';
 import {
   canFetchModelCatalog,
   createBody,
+  hasLocalManualCatalog,
+  isPluginConfigReadOnly,
   manualModelsSupported,
   previewRecord,
   updateBody,
   valuesFromRecord,
 } from '../../../src/components/upstream-editor/data';
 import { upstreamRecord } from '../../api/upstream-fixture';
+import {
+  createMockUpstreamWebRegistration,
+  withMockUpstreamWebRegistrations,
+} from '@floway-dev/upstream-web/testing';
 
 type CustomRecord = Extract<UpstreamRecord, { kind: 'custom' }>;
 
@@ -26,6 +32,7 @@ const record = upstreamRecord('up_custom', {
     ],
     modelsFetch: { enabled: false, authStyle: 'bearer' },
     openaiResponsesRetentionSeconds: 0,
+    openaiResponsesWebSocket: false,
   },
   manual_models: [],
   state: null,
@@ -88,8 +95,63 @@ test('Custom editor round-trips openaiResponsesRetentionSeconds and rejects inva
   };
   const values = valuesFromRecord(customWithRetention);
   expect((values.config as Record<string, unknown>).openaiResponsesRetentionSeconds).toBe(86400);
-  expect((createBody(customWithRetention, values).config as CustomRecord['config']).openaiResponsesRetentionSeconds).toBe(86400);
+  const serialized = createBody(customWithRetention, values).config as CustomRecord['config'];
+  expect(serialized.openaiResponsesRetentionSeconds).toBe(86400);
 
   (values.config as Record<string, unknown>).openaiResponsesRetentionSeconds = 'invalid';
   expect(() => createBody(customWithRetention, values)).toThrow(TypeError);
+});
+
+test('catalog capabilities derive from the owning web registration catalogMode', () => {
+  const registrations = [
+    createMockUpstreamWebRegistration('acme-remote', { catalogMode: 'remote' }),
+    createMockUpstreamWebRegistration('acme-local', { catalogMode: 'local-manual' }),
+    createMockUpstreamWebRegistration('acme-hybrid', { catalogMode: 'hybrid' }),
+  ];
+  const makeRecord = (kind: string) => ({ ...record, kind }) as unknown as UpstreamRecord;
+
+  withMockUpstreamWebRegistrations(registrations, () => {
+    const remote = makeRecord('acme-remote');
+    expect(hasLocalManualCatalog(remote)).toBe(false);
+    expect(manualModelsSupported(remote)).toBe(false);
+    expect(canFetchModelCatalog(remote, remote.config)).toBe(true);
+
+    const local = makeRecord('acme-local');
+    expect(hasLocalManualCatalog(local)).toBe(true);
+    expect(manualModelsSupported(local)).toBe(true);
+    expect(canFetchModelCatalog(local, local.config)).toBe(false);
+
+    const hybrid = makeRecord('acme-hybrid');
+    expect(hasLocalManualCatalog(hybrid)).toBe(false);
+    expect(manualModelsSupported(hybrid)).toBe(true);
+    expect(canFetchModelCatalog(hybrid, hybrid.config)).toBe(true);
+  });
+});
+
+test('pluginUnavailable disables manual models, catalog fetch, prepareFormConfig, and config/manual_models writes even when a web registration is loaded', () => {
+  const { manual_models: _omitted, ...recordWithoutManualModels } = record;
+  const unavailableRecord = {
+    ...recordWithoutManualModels,
+    config: {},
+    state: null,
+    pluginUnavailable: true,
+  } as unknown as UpstreamRecord;
+
+  expect(isPluginConfigReadOnly(record)).toBe(false);
+  expect(isPluginConfigReadOnly(unavailableRecord)).toBe(true);
+  expect(manualModelsSupported(unavailableRecord)).toBe(false);
+  expect(canFetchModelCatalog(unavailableRecord, unavailableRecord.config)).toBe(false);
+
+  const values = valuesFromRecord(unavailableRecord);
+  expect(values.manualModels).toEqual([]);
+  expect(values.config).toEqual({});
+
+  const fullBody = updateBody(unavailableRecord, values, 'full') as Record<string, unknown>;
+  expect(fullBody).not.toHaveProperty('config');
+  expect(fullBody).not.toHaveProperty('manual_models');
+  expect(fullBody.name).toBe(values.name);
+
+  const modelsBody = updateBody(unavailableRecord, values, 'models') as Record<string, unknown>;
+  expect(modelsBody).not.toHaveProperty('manual_models');
+  expect(modelsBody.disabled_public_model_ids).toEqual(values.disabledPublicModelIds);
 });

@@ -751,7 +751,7 @@ test('Copilot plugin returns pre-dial 400 protocol error without token fetch or 
         anthropicBeta: [],
       });
 
-      assertEquals(response['outbound.http.dialStartedAt'], undefined);
+      assertEquals(response['outbound.dialStartedAt'], undefined);
       assertEquals(response.response, {
         ok: false,
         error: {
@@ -804,6 +804,8 @@ test('Copilot image edits keeps multipart uploads with pure Uint8Array serializa
     async () => {
       const [model] = await copilotUpstreamRegistration.getModels(copilotUpstream, { fetcher: directFetcher, repo });
       if (!model) throw new Error('expected model');
+      assertEquals(model.kind, 'generation');
+      assertEquals(model.generation, { modalities: { input: ['text', 'image'], output: ['image'] } });
       const { response } = await runCopilotPipeline('openaiImagesEdits', copilotUpstream, repo, model, {
         payload: {
           images: [{
@@ -951,6 +953,7 @@ test('Copilot plugin derives decision endpoints and returns parsed buffered bodi
         return jsonResponse(
           copilotModels([
             { id: 'microsoft-decision-1', supported_endpoints: ['/v1/systemone'] },
+            { id: 'microsoft-decision-1-1', capabilitiesType: 'decisions', supported_endpoints: ['/v1/systemone'] },
             { id: 'gpt-6-luna-decisions', capabilitiesType: 'decisions', supported_endpoints: ['/v1/decisions'] },
           ]),
         );
@@ -980,6 +983,12 @@ test('Copilot plugin derives decision endpoints and returns parsed buffered bodi
       assertEquals(systemOne.endpoints, { decision: {} });
       assertEquals(systemOne.decisionTarget, { protocol: 'typesafe-systemone' });
       assertEquals(systemOne.pricing !== undefined, true);
+
+      const systemOne11 = models.find(model => model.id === 'microsoft-decision-1-1')!;
+      assertEquals(systemOne11.kind, 'decision');
+      assertEquals(systemOne11.endpoints, { decision: {} });
+      assertEquals(systemOne11.decisionTarget, { protocol: 'typesafe-systemone' });
+      assertEquals(systemOne11.pricing !== undefined, true);
 
       const parsedSysOne = parseDecisionRequest('typesafe-systemone', {
         model: 'microsoft-decision-1',
@@ -1057,7 +1066,7 @@ test('Copilot token endpoint 429 + Retry-After surfaces as raw OperationError wi
     id: 'gpt-chat',
     upstreamModelId: 'gpt-chat',
     limits: {},
-    kind: 'chat',
+    kind: 'generation',
     endpoints: { openaiChatCompletions: {} },
     opaqueBlobCompatibilityScope: { bindToUpstream: true },
     options: STUB_UPSTREAM_OPTIONS,
@@ -1090,7 +1099,7 @@ test('Copilot token endpoint 429 + Retry-After surfaces as raw OperationError wi
         { payload: { messages: [{ role: 'user', content: 'hi' }] } },
         { capturedRequests },
       );
-      expect(response['outbound.http.dialStartedAt']).toBeUndefined();
+      expect(response['outbound.dialStartedAt']).toBeUndefined();
       if (response.response.ok) throw new Error('expected 429 raw error');
       const error = response.response.error;
       if (error.kind !== 'raw') throw new Error('expected raw error');

@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 import UnoCSS from '@unocss/postcss';
 import postcss from 'postcss';
+import { preprocessCSS, resolveConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 
-import { assertMonospaceCss } from '../css-compatibility';
+import { assertLegacyCss, assertMonospaceCss } from '../css-compatibility';
+import postCssConfig from '../postcss.config';
 import { criticalCss } from '../src/critical.css';
 import { winuiCss } from '../src/winui.css';
 
@@ -28,10 +30,56 @@ const stylesheetModules = import.meta.glob<Record<string, unknown>>(
   { eager: true },
 );
 
+const plainCssFiles = import.meta.glob<string>(
+  [
+    '../src/**/*.css',
+    '../../winui/src/**/*.css',
+    '../../ui/src/**/*.css',
+    '../../charts/src/**/*.css',
+    '../../ui-text-editor/src/**/*.css',
+    '../../../upstreams/*/web/src/**/*.css',
+    '!../src/global.css',
+  ],
+  { query: '?raw', import: 'default', eager: true },
+);
+
 const layers = [criticalCss, winuiCss];
-const webAppDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const testDir = dirname(fileURLToPath(import.meta.url));
+const webAppDir = resolve(testDir, '..');
+
+// Stylesheets loaded strictly behind a dynamic `import()` so Vite keeps them
+// mounted permanently once fetched, outside React Router's `<Links />` route
+// unmount cycle.
+const dynamicLazyCssFiles = new Set([
+  resolve(webAppDir, '../ui/src/scroll-area.css'),
+  resolve(webAppDir, '../ui-text-editor/src/overlay.css'),
+]);
+
+const resolveRootCssImport = (specifier: string): string => {
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    return resolve(webAppDir, 'src', specifier);
+  }
+  const webUiMatch = /^@floway-dev\/web-ui\/(.+\.css)$/u.exec(specifier);
+  if (webUiMatch) return resolve(webAppDir, '../ui/src', webUiMatch[1]!);
+  throw new Error(`Unrecognized root.tsx CSS import specifier: ${specifier}`);
+};
 
 describe('the stylesheet layers', () => {
+  it('keeps the lazy scrollbar host display rule below the collapsed Fluent listbox styles', async () => {
+    const file = resolve(webAppDir, '../ui/src/scroll-area.css');
+    const config = await resolveConfig({ configFile: false, root: webAppDir }, 'build');
+    const { code } = await preprocessCSS(readFileSync(file, 'utf8'), file, config);
+    const hostDisplays: string[] = [];
+    postcss.parse(code).walkRules(/\[data-overlayscrollbars~=["']?host["']?\]/u, rule => {
+      rule.walkDecls('display', declaration => {
+        hostDisplays.push(declaration.value);
+        expect(declaration.important).toBeFalsy();
+        expect(rule.parent).toMatchObject({ type: 'atrule', name: 'layer' });
+      });
+    });
+    expect(hostDisplays).toContain('flex');
+  });
+
   it('carry every rule the source tree declares', () => {
     expect(Object.keys(stylesheetModules).length).toBeGreaterThan(0);
 
@@ -71,11 +119,77 @@ describe('the stylesheet layers', () => {
     expect(result.css).toContain('.mx-\\[4px\\]{');
     expect(result.css).toContain('.w-\\[min\\(320px\\,calc\\(100vw-32px\\)\\)\\]{');
     expect(result.css).toContain('.tracking-\\[0\\.25em\\]{');
-    // Comment prose from `.css.ts` modules must stay excluded.
+    // Comment prose, Griffel makeStyles values, and non-class identifiers must
+    // stay excluded by the AST class extractor.
     expect(result.css).not.toContain('shrink-to-fit');
+    expect(result.css).not.toContain('.p50{');
+    expect(result.css).not.toContain('.table{');
+    expect(result.css).not.toContain('.-border{');
+    expect(result.css).not.toContain('.\\!truncate{');
+    expect(result.css).not.toContain('--un-rotate');
+    // Direct single-declaration rules replace presetWind3's `--un-*` composites.
+    expect(result.css).toContain('.tabular-nums{font-variant-numeric:tabular-nums;}');
+    expect(result.css).toContain('.proportional-nums{font-variant-numeric:proportional-nums;}');
+    expect(result.css).toContain('.rotate-180{transform:rotate(180deg);}');
     // `.font-mono` belongs to winuiCss rather than UnoCSS.
     expect(result.css).not.toContain('.font-mono{');
     expect(() => assertMonospaceCss('global.css', result.css)).not.toThrow();
+  });
+
+  it('registers every non-lazy plain CSS file in root.tsx after winui.css and keeps all plain CSS compliant', async () => {
+    const discovered = Object.entries(plainCssFiles).map(([relPath, raw]) => ({
+      filePath: resolve(testDir, relPath),
+      raw,
+    }));
+    expect(discovered.length).toBeGreaterThan(0);
+
+    const rootSource = readFileSync(resolve(webAppDir, 'src/root.tsx'), 'utf8');
+    const rootCssImports = [...rootSource.matchAll(/^import\s+['"]([^'"]+\.css)['"];$/gmu)].map(match => match[1]!);
+    const globalIndex = rootCssImports.indexOf('./global.css');
+    const winuiIndex = rootCssImports.indexOf('virtual:floway-winui.css');
+    expect(globalIndex).toBeGreaterThanOrEqual(0);
+    expect(winuiIndex).toBeGreaterThan(globalIndex);
+
+    const rootFeatureCssFiles = new Set(
+      rootCssImports
+        .slice(winuiIndex + 1)
+        .map(resolveRootCssImport),
+    );
+
+    for (const { filePath, raw } of discovered) {
+      const processed = await postcss(postCssConfig.plugins).process(raw, { from: filePath });
+      await assertLegacyCss(filePath, processed.css);
+      assertMonospaceCss(filePath, processed.css);
+
+      const inRoot = rootFeatureCssFiles.has(filePath);
+      const isDynamicLazy = dynamicLazyCssFiles.has(filePath);
+      expect(
+        inRoot !== isDynamicLazy,
+        `${filePath} must be imported from web/app/src/root.tsx after virtual:floway-winui.css (or declared as dynamic-lazy)`,
+      ).toBe(true);
+    }
+  });
+
+  it('consolidates :root and dark-scheme custom property blocks through PostCSS without duplicating light values', async () => {
+    const processed = await postcss(postCssConfig.plugins).process(winuiCss, { from: resolve(webAppDir, 'src/winui.css.ts') });
+    await assertLegacyCss('winui.css', processed.css);
+    assertMonospaceCss('winui.css', processed.css);
+    const root = postcss.parse(processed.css);
+    let topLevelCustomPropRoots = 0;
+    let darkCustomPropRoots = 0;
+    root.each(node => {
+      if (node.type === 'rule' && node.selector.trim() === ':root') {
+        const allCustom = node.nodes.every(n => n.type === 'comment' || (n.type === 'decl' && n.prop.startsWith('--')));
+        if (allCustom) topLevelCustomPropRoots++;
+      }
+      if (node.type === 'atrule' && node.name === 'media' && node.params.includes('prefers-color-scheme: dark')) {
+        if (node.nodes?.length === 1 && node.nodes[0]?.type === 'rule' && node.nodes[0].selector.trim() === ':root') {
+          darkCustomPropRoots++;
+        }
+      }
+    });
+    expect(topLevelCustomPropRoots).toBe(1);
+    expect(darkCustomPropRoots).toBe(1);
   });
 
   it('passes assertMonospaceCss on winuiCss and rejects raw unreduced monospace rules', () => {

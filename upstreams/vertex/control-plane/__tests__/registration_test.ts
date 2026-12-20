@@ -4,9 +4,9 @@ import { vertexControlPlaneRegistration } from '../src/index.ts';
 import type { UpstreamModelConfig, UpstreamRecord } from '@floway-dev/upstream';
 import { stubUpstreamRuntimeRepo } from '@floway-dev/upstream/testing';
 import {
-  buildCreateUpstreamBodySchema,
+  createUpstreamControlPlaneRegistry,
+  validateCreateUpstreamBody,
   type BlueprintUpstreamRecordBase,
-  type SerializedUpstreamRecordBase,
 } from '@floway-dev/upstream-control-plane';
 import { vertexUpstreamRegistration } from '@floway-dev/upstream-vertex';
 
@@ -21,8 +21,8 @@ const credentials = JSON.stringify({
 });
 
 const manualModels: UpstreamModelConfig[] = [
-  { kind: 'chat', upstreamModelId: 'gemini-2.5-pro', endpoints: { geminiGenerateContent: {}, openaiChatCompletions: {} } },
-  { kind: 'chat', upstreamModelId: 'claude-sonnet-4-5@20250929', publicModelId: 'claude-sonnet-4-5', endpoints: { anthropicMessages: {} } },
+  { kind: 'generation', upstreamModelId: 'gemini-2.5-pro', endpoints: { geminiGenerateContent: {}, openaiChatCompletions: {} } },
+  { kind: 'generation', upstreamModelId: 'claude-sonnet-4-5@20250929', publicModelId: 'claude-sonnet-4-5', endpoints: { anthropicMessages: {} } },
 ];
 
 const createBody = (overrides: Record<string, unknown> = {}) => ({
@@ -54,7 +54,7 @@ const buildVertexRecord = (overrides: Partial<UpstreamRecord> = {}): UpstreamRec
   ...overrides,
 });
 
-const serializeBase = (record: UpstreamRecord): SerializedUpstreamRecordBase => ({
+const serializeBase = (record: UpstreamRecord): BlueprintUpstreamRecordBase & { hue: number } => ({
   id: record.id,
   name: record.name,
   enabled: record.enabled,
@@ -76,14 +76,16 @@ const blueprintBase = (): BlueprintUpstreamRecordBase => {
 };
 
 test('Vertex registration validates create payloads, resolves projectId from ADC, redacts credentials, and projects manual models', async () => {
-  const schema = buildCreateUpstreamBodySchema([vertexControlPlaneRegistration]);
-  const parsed = schema.parse(createBody());
+  const registry = createUpstreamControlPlaneRegistry([vertexControlPlaneRegistration]);
+  const parsed = validateCreateUpstreamBody(registry, createBody());
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) return;
 
-  const rawRecord = buildVertexRecord({ config: parsed.config });
+  const rawRecord = buildVertexRecord({ config: parsed.data.config });
   const normalizedConfig = vertexControlPlaneRegistration.normalizeConfig(rawRecord);
   expect(normalizedConfig).toEqual({ projectId: 'quota-project', location: 'global', credentials });
 
-  const validatedModels = vertexControlPlaneRegistration.validateManualModels!(parsed.manual_models);
+  const validatedModels = vertexControlPlaneRegistration.validateManualModels!(parsed.data.manual_models);
   expect(validatedModels.map(model => model.upstreamModelId)).toEqual(['gemini-2.5-pro', 'claude-sonnet-4-5@20250929']);
 
   const stored = buildVertexRecord({ config: normalizedConfig });
@@ -173,6 +175,6 @@ test('Vertex registration refuses configs and manual models the upstream cannot 
 
   expect(() =>
     vertexControlPlaneRegistration.validateManualModels!([
-      { kind: 'chat', upstreamModelId: 'gemini-2.5-pro', endpoints: { openaiResponses: {} } },
+      { kind: 'generation', upstreamModelId: 'gemini-2.5-pro', endpoints: { openaiResponses: {} } },
     ])).toThrow();
 });

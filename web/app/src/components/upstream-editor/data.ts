@@ -10,14 +10,16 @@ import { upstreamWebRegistry } from '../../upstreams';
 import type { UpstreamEditLevel } from '@floway-dev/gateway-access-control';
 import type { RuntimeInfo } from '@floway-dev/gateway-contracts';
 import {
-  hasLocalManualCatalog as isLocalManualCatalogKind,
   MODEL_PREFIX_MAX_LENGTH,
   MODEL_PREFIX_REGEX,
-  supportsManualModels,
   type UpstreamKind,
   type UpstreamModelConfig,
 } from '@floway-dev/upstream-shared';
-import { withRegisteredKey, type UpstreamEditorValues as CoreUpstreamEditorValues } from '@floway-dev/upstream-web';
+import {
+  withRegisteredKey,
+  type AnyUpstreamWebRegistration,
+  type UpstreamEditorValues as CoreUpstreamEditorValues,
+} from '@floway-dev/upstream-web';
 
 type CreateUpstreamBody = InferRequestType<typeof api.api.upstreams.$post>['json'];
 type UpdateUpstreamBody = InferRequestType<typeof api.api.upstreams[':id']['$patch']>['json'];
@@ -37,7 +39,7 @@ interface UpstreamEditorLoaderDataBase extends EditorAuxData {
 }
 
 export type UpstreamEditorLoaderData = UpstreamEditorLoaderDataBase & (
-  | { mode: 'create' }
+  | { mode: 'create'; origin: 'new' | 'copy' }
   | { mode: 'edit' }
 );
 
@@ -92,16 +94,19 @@ export const loadEditorAux = async (upstreamId?: string): Promise<EditorAuxData>
   };
 };
 
+export const isPluginConfigReadOnly = (record: UpstreamRecord): boolean =>
+  record.pluginUnavailable === true || upstreamWebRegistry.isDegraded(record.kind);
+
 // Kinds whose catalog is exactly the operator's manual models, so there is no
 // upstream listing to fetch or a cache to report on.
 export const hasLocalManualCatalog = (record: UpstreamRecord): boolean =>
-  isLocalManualCatalogKind(record.kind);
+  upstreamWebRegistry.get(record.kind).catalogMode === 'local-manual';
 
 // Whether a saved upstream has what it takes to fetch its model catalog.
 // Reads the edited config so typing a base URL or toggling fetch on a saved
 // upstream activates the Refresh action (which prompts to save first).
 export const canFetchModelCatalog = (record: UpstreamRecord, config: UpstreamEditorValues['config']): boolean => {
-  if (!isPersisted(record) || hasLocalManualCatalog(record)) return false;
+  if (isPluginConfigReadOnly(record) || !isPersisted(record) || hasLocalManualCatalog(record)) return false;
   const check = upstreamWebRegistry.get(record.kind).canFetchModelCatalog;
   return check === undefined ? true : check(config);
 };
@@ -117,8 +122,11 @@ export const modelsEditable = (editLevel: UpstreamEditLevel): boolean => editLev
 
 // For other kinds the catalog is the provider's, and the editor can only
 // enable and disable what it lists.
-export const manualModelsSupported = (record: UpstreamRecord): record is Extract<UpstreamRecord, { manual_models: UpstreamModelConfig[] }> =>
-  supportsManualModels(record.kind);
+export const manualModelsSupported = (
+  record: UpstreamRecord,
+  registration: AnyUpstreamWebRegistration = upstreamWebRegistry.get(record.kind),
+): record is Extract<UpstreamRecord, { manual_models: UpstreamModelConfig[] }> =>
+  !isPluginConfigReadOnly(record) && registration.catalogMode !== 'remote';
 
 export interface ModelCatalogFetch {
   /** Null when the request produced no new catalog. */
@@ -159,7 +167,9 @@ export const fetchSavedModelCatalog = async (
 };
 
 export const valuesFromRecord = (record: UpstreamRecord): UpstreamEditorValues => {
-  const config = upstreamWebRegistry.get(record.kind).prepareFormConfig(record) as UpstreamRecord['config'];
+  const config = isPluginConfigReadOnly(record)
+    ? structuredClone(record.config)
+    : upstreamWebRegistry.get(record.kind).prepareFormConfig(record) as UpstreamRecord['config'];
   const manualModels = manualModelsSupported(record) ? structuredClone(record.manual_models) : [];
   return {
     name: record.name,
@@ -223,6 +233,7 @@ export const createBody = (record: UpstreamRecord, values: UpstreamEditorValues)
 };
 
 export const updateBody = (record: UpstreamRecord, values: UpstreamEditorValues, editLevel: 'models' | 'full'): UpdateUpstreamBody => {
+  const configReadOnly = isPluginConfigReadOnly(record);
   if (editLevel === 'models') {
     return {
       disabled_public_model_ids: values.disabledPublicModelIds,
@@ -239,7 +250,7 @@ export const updateBody = (record: UpstreamRecord, values: UpstreamEditorValues,
     disabled_public_model_ids: values.disabledPublicModelIds,
     proxy_fallback_list: values.proxyFallbackList,
     model_prefix: values.modelPrefix,
-    ...(!isOAuthUpstream(record) ? { config: configFromValues(record, values) } : {}),
+    ...(!configReadOnly && !isOAuthUpstream(record) ? { config: configFromValues(record, values) } : {}),
     ...(manualModelsSupported(record) ? { manual_models: structuredClone(values.manualModels) } : {}),
   } as unknown as UpdateUpstreamBody;
 };

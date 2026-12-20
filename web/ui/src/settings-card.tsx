@@ -7,9 +7,7 @@ import { Switch } from './fluent-form-controls';
 import { useRouteAddress } from './route-link';
 import { useTranslation } from './translation';
 import { pageNavigation, prefersReducedMotion } from '@floway-dev/web-lib';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Text, makeStyles, mergeClasses, shorthands } = fluentComponents;
+import { Text, makeStyles, mergeClasses, shorthands } from '@floway-dev/web-winui';
 
 // Metrics transcribed from the Community Toolkit's SettingsCard and
 // SettingsExpander, not microsoft-ui-xaml; brushes are resolved through the
@@ -35,6 +33,13 @@ const ICON_MARKER = 'data-settings-card-icon';
 const TRIGGER_MARKER = 'data-settings-card-trigger';
 const ACTION_MARKER = 'data-settings-card-action';
 const ICON_COLUMN_VAR = 'var(--floway-settings-icon-column, 0px)';
+
+// Spread onto an inline trigger inside a clickable `SettingsCard`'s description
+// slot (such as a metadata link) so pressing it drives the card's pressed state
+// without coupling callers to the internal marker attribute name.
+export const SETTINGS_CARD_TRIGGER_PROPS: Readonly<{ readonly [TRIGGER_MARKER]: '' }> = Object.freeze({
+  [TRIGGER_MARKER]: '',
+});
 
 // SettingsCardWrapThreshold 476 and SettingsCardWrapNoIconThreshold 286. The
 // toolkit's ControlSizeTrigger activates on `MinWidth <= ActualWidth <
@@ -231,7 +236,7 @@ const useStyles = makeStyles({
     ...shorthands.borderColor('var(--winui-card-stroke-default)'),
     fontFamily: 'inherit',
     fontSize: 'inherit',
-    paddingInlineEnd: '4px',
+    paddingInlineEnd: '8px',
     textAlign: 'start',
     width: '100%',
   },
@@ -313,10 +318,10 @@ const useStyles = makeStyles({
   },
   // DefaultSettingsExpanderItemStyle: MinHeight 52, top-only 1px border, corner
   // radius 0, and SettingsExpanderItemPadding 58,8,44,8. Our header icon slot
-  // is 24px wide (4px wider than the toolkit's 20px icon box) and our chevron
-  // box sits inside a 4px trailing edge (36px total vs the toolkit's 44px), so
-  // we align item text to `16px + ICON_COLUMN` (62px) and trailing controls to
-  // `36px`, lining them up directly beneath the expander header's control.
+  // is 24px wide (4px wider than the toolkit's 20px icon box) and our 32px
+  // chevron box sits inside an 8px trailing margin (40px total), so we align
+  // item text to `16px + ICON_COLUMN` (62px) and trailing controls to `40px`,
+  // lining them up directly beneath the expander header's control.
   // https://github.com/CommunityToolkit/Windows/blob/c076d3dd722e43204ffbeb16057090f8498c8166/components/SettingsControls/src/SettingsExpander/SettingsExpander.xaml#L16-L34
   expanderItem: {
     alignItems: 'center',
@@ -329,7 +334,7 @@ const useStyles = makeStyles({
     display: 'flex',
     minHeight: '52px',
     paddingBlock: '8px',
-    paddingInlineEnd: '36px',
+    paddingInlineEnd: '40px',
     paddingInlineStart: `calc(16px + ${ICON_COLUMN})`,
     '&:first-child': {
       borderTopWidth: 0,
@@ -366,9 +371,9 @@ const useStyles = makeStyles({
   // inheriting the row's, since ExpanderChevronForeground and its pointer-over
   // and pressed counterparts are all that same fill.
   //
-  // The toolkit hangs the box beside the header card with eight more of
-  // trailing margin; here it sits inside the header row, so the glyph reads
-  // twelve from the edge rather than sixteen. That step in is ours.
+  // With `expanderHeader.paddingInlineEnd: 8px`, the 16px glyph sits 16px from
+  // the card edge (center at 24px), matching both the toolkit's 8px trailing
+  // margin and `SettingsCard`'s 16px-inset `actionIcon`.
   // https://github.com/CommunityToolkit/Windows/blob/c076d3dd722e43204ffbeb16057090f8498c8166/components/SettingsControls/src/SettingsExpander/SettingsExpander.xaml#L15
   // https://github.com/CommunityToolkit/Windows/blob/c076d3dd722e43204ffbeb16057090f8498c8166/components/SettingsControls/src/SettingsExpander/SettingsExpander.xaml#L540-L574
   // https://github.com/CommunityToolkit/Windows/blob/c076d3dd722e43204ffbeb16057090f8498c8166/components/SettingsControls/src/SettingsCard/SettingsCard.xaml#L99
@@ -491,7 +496,7 @@ function CardRouteTrigger({ ariaLabel, className, navigationOptions, onClick, to
   const address = useRouteAddress(to, onClick, navigationOptions);
   return <a
     {...address}
-    {...{ [TRIGGER_MARKER]: '' }}
+    {...SETTINGS_CARD_TRIGGER_PROPS}
     aria-label={ariaLabel}
     className={className}
   />;
@@ -546,7 +551,7 @@ export function SettingsCard({
       {to !== undefined
         ? <CardRouteTrigger ariaLabel={resolvedLabel} className={styles.expanderDisclosure} navigationOptions={navigationOptions} onClick={onClick} to={to} />
         : onClick !== undefined && <button
-          {...{ [TRIGGER_MARKER]: '' }}
+          {...SETTINGS_CARD_TRIGGER_PROPS}
           aria-label={resolvedLabel}
           className={styles.expanderDisclosure}
           onClick={onClick}
@@ -785,7 +790,7 @@ export function SettingsExpander({
       isOpen && styles.expanderHeaderOpen,
     )}>
       {expandable && <button
-        {...{ [TRIGGER_MARKER]: '' }}
+        {...SETTINGS_CARD_TRIGGER_PROPS}
         aria-controls={contentId}
         aria-expanded={isOpen}
         aria-labelledby={headerId}

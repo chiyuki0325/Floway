@@ -10,6 +10,7 @@ import { i18n } from '../../../src/i18n';
 import {
   UPSTREAM_OPTION_GROUPS,
   UPSTREAM_OPTION_IDS,
+  type PresetOrStringOptionValue,
   type UpstreamOptionDefaults,
   type UpstreamOptionOverrides,
 } from '@floway-dev/upstream-shared';
@@ -17,12 +18,10 @@ import { renderInApp } from '@floway-dev/web-winui/testing';
 
 const BASE_DEFAULTS: UpstreamOptionDefaults = {
   vendorDialect: 'standard',
-  streamItemSerialization: 'auto',
   usageCachedTokensAccounting: 'auto',
   stripPromptCacheKey: false,
   instructionRole: 'preserve',
   inlineSystem: 'keep',
-  disableReasoningOnForcedToolChoice: false,
   emptyToolsToolChoiceNone: false,
   openaiChatCompletionsCustomTools: 'shim',
   openaiResponsesCompaction: 'shim',
@@ -34,6 +33,7 @@ const BASE_DEFAULTS: UpstreamOptionDefaults = {
   openaiResponsesStandaloneToolOutput: 'shim',
   openaiResponsesNullUnresolvedFunctionCallNamespace: false,
   openaiResponsesStore: 'force-false',
+  openaiResponsesPersistentEffort: { preset: 'off' },
   anthropicMessagesWebSearch: 'shim',
   anthropicMessagesStripBillingAttribution: true,
   geminiGenerateContentWebSearch: 'shim',
@@ -44,12 +44,14 @@ function StatefulOptionsEditor({
   defaults = BASE_DEFAULTS,
   inherited,
   initialValue = {},
+  modelEfforts,
   onChangeSpy,
   readOnly = false,
 }: {
-  defaults?: UpstreamOptionDefaults;
+  defaults?: UpstreamOptionDefaults | null;
   inherited?: UpstreamOptionOverrides;
   initialValue?: UpstreamOptionOverrides;
+  modelEfforts?: readonly string[];
   onChangeSpy?: (next: UpstreamOptionOverrides) => void;
   readOnly?: boolean;
 }) {
@@ -58,6 +60,7 @@ function StatefulOptionsEditor({
     <UpstreamOptionsEditor
       defaults={defaults}
       inherited={inherited}
+      modelEfforts={modelEfforts}
       onChange={next => {
         setValue(next);
         onChangeSpy?.(next);
@@ -136,13 +139,44 @@ describe('UpstreamOptionsEditor', () => {
     expect(screen.queryByRole('option', { name: 'Mistral' })).toBeNull();
     expect(onChangeSpy).not.toHaveBeenCalled();
   });
+
+  it('displays localized defaultUnavailable labels when defaults are null while preserving upstream inherited overrides', () => {
+    const onChangeSpy = vi.fn();
+    renderInApp(
+      <StatefulOptionsEditor
+        defaults={null}
+        inherited={{ vendorDialect: 'deepseek' }}
+        onChangeSpy={onChangeSpy}
+      />,
+    );
+
+    const unavailableLabel = i18n.t('upstreams.editor.options.defaultUnavailable');
+    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor API dialect' });
+    expect(dialectControl.textContent).toContain('DeepSeek (Upstream)');
+
+    const cacheKeyControl = screen.getByRole('combobox', { name: 'General: Remove prompt cache key' });
+    expect(cacheKeyControl.textContent).toContain(unavailableLabel);
+
+    const effortControl = screen.getByRole('combobox', {
+      name: 'OpenAI Responses: Codex persistent mode mapping',
+    }) as HTMLInputElement;
+    expect(effortControl.placeholder).toBe(unavailableLabel);
+
+    fireEvent.click(cacheKeyControl);
+    fireEvent.click(screen.getByRole('option', { name: 'On' }));
+    expect(onChangeSpy).toHaveBeenLastCalledWith({ stripPromptCacheKey: true });
+
+    fireEvent.click(cacheKeyControl);
+    fireEvent.click(screen.getByRole('option', { name: unavailableLabel }));
+    expect(onChangeSpy).toHaveBeenLastCalledWith({});
+  });
 });
 
 describe('UpstreamOptionControl input kinds', () => {
   it('handles number and string specs with inherited placeholders, validation, and empty-to-inherit', () => {
-    const numberChanges: Array<boolean | number | string | undefined> = [];
+    const numberChanges: Array<boolean | number | string | PresetOrStringOptionValue | undefined> = [];
     function NumberHarness() {
-      const [val, setVal] = useState<boolean | number | string | undefined>(undefined);
+      const [val, setVal] = useState<boolean | number | string | PresetOrStringOptionValue | undefined>(undefined);
       return (
         <UpstreamOptionControl
           ariaLabel="General: Max retries"
@@ -176,9 +210,9 @@ describe('UpstreamOptionControl input kinds', () => {
   });
 
   it('commits string overrides and reverts to inherit when cleared', () => {
-    const stringChanges: Array<boolean | number | string | undefined> = [];
+    const stringChanges: Array<boolean | number | string | PresetOrStringOptionValue | undefined> = [];
     function StringHarness() {
-      const [val, setVal] = useState<boolean | number | string | undefined>(undefined);
+      const [val, setVal] = useState<boolean | number | string | PresetOrStringOptionValue | undefined>(undefined);
       return (
         <UpstreamOptionControl
           ariaLabel="General: Tag"
@@ -207,5 +241,90 @@ describe('UpstreamOptionControl input kinds', () => {
 
     fireEvent.change(input, { target: { value: '' } });
     expect(stringChanges.at(-1)).toBeUndefined();
+  });
+
+  it('uses defaultUnavailable placeholder for input controls when parent is null', () => {
+    renderInApp(
+      <UpstreamOptionControl
+        ariaLabel="General: Tag"
+        onChange={() => {}}
+        parent={null}
+        spec={{ kind: 'string', minLength: 2, group: 'general' }}
+        value={undefined}
+      />,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'General: Tag' }) as HTMLInputElement;
+    expect(input.placeholder).toBe(i18n.t('upstreams.editor.options.defaultUnavailable'));
+  });
+
+  it('renders persistent effort combobox with presets only at upstream level and model efforts in monospace at model level', () => {
+    const upstreamSpy = vi.fn();
+    const { unmount } = renderInApp(<StatefulOptionsEditor onChangeSpy={upstreamSpy} />);
+
+    const upstreamControl = screen.getByRole('combobox', {
+      name: 'OpenAI Responses: Codex persistent mode mapping',
+    }) as HTMLInputElement;
+    expect(upstreamControl.placeholder).toBe('Disabled (Default)');
+    expect(upstreamControl.value).toBe('');
+    expect(upstreamControl.closest('.fui-Combobox')?.className).not.toContain('font-mono');
+
+    fireEvent.click(upstreamControl);
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Disabled (Default)',
+      'Disabled',
+      'Native',
+      'Highest thinking effort',
+    ]);
+
+    fireEvent.click(screen.getByRole('option', { name: 'Highest thinking effort' }));
+    expect(upstreamSpy).toHaveBeenLastCalledWith({ openaiResponsesPersistentEffort: { preset: 'highest' } });
+    expect(upstreamControl.placeholder).toBe('Highest thinking effort');
+    expect(upstreamControl.value).toBe('');
+    expect(upstreamControl.closest('.fui-Combobox')?.className).not.toContain('font-mono');
+
+    // Typing a literal effort (even one sharing a preset key like "default") emits a tagged value in monospace.
+    fireEvent.change(upstreamControl, { target: { value: 'default' } });
+    fireEvent.blur(upstreamControl);
+    expect(upstreamSpy).toHaveBeenLastCalledWith({ openaiResponsesPersistentEffort: { value: 'default' } });
+    expect(upstreamControl.value).toBe('default');
+    expect(upstreamControl.closest('.fui-Combobox')?.className).toContain('font-mono');
+
+    // Clearing reverts to inherit.
+    fireEvent.change(upstreamControl, { target: { value: '' } });
+    expect(upstreamSpy).toHaveBeenLastCalledWith({});
+    expect(upstreamControl.placeholder).toBe('Disabled (Default)');
+    unmount();
+
+    const modelSpy = vi.fn();
+    renderInApp(
+      <StatefulOptionsEditor
+        inherited={{ openaiResponsesPersistentEffort: { preset: 'highest' } }}
+        modelEfforts={['low', 'default', 'xhigh']}
+        onChangeSpy={modelSpy}
+      />,
+    );
+    const modelControl = screen.getByRole('combobox', {
+      name: 'OpenAI Responses: Codex persistent mode mapping',
+    }) as HTMLInputElement;
+    expect(modelControl.placeholder).toBe('Highest thinking effort (Upstream)');
+
+    fireEvent.click(modelControl);
+    const options = screen.getAllByRole('option');
+    expect(options.map(option => option.textContent)).toEqual([
+      'Highest thinking effort (Upstream)',
+      'Disabled',
+      'Native',
+      'Highest thinking effort',
+      'low',
+      'default',
+      'xhigh',
+    ]);
+    expect(options[5]?.querySelector('.font-mono')?.textContent).toBe('default');
+
+    fireEvent.click(screen.getByRole('option', { name: 'default' }));
+    expect(modelSpy).toHaveBeenLastCalledWith({ openaiResponsesPersistentEffort: { value: 'default' } });
+    expect(modelControl.value).toBe('default');
+    expect(modelControl.closest('.fui-Combobox')?.className).toContain('font-mono');
   });
 });

@@ -7,7 +7,6 @@ import {
   useMatches,
   useNavigationType,
   useOutlet,
-  useOutletContext,
 } from 'react-router';
 
 import type { AuthUser } from '../api/auth';
@@ -15,8 +14,11 @@ import { FlowayLogo } from '../components/logo';
 import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
 import { Sidebar } from '../components/sidebar/nav';
 import { useTranslation } from '../i18n/translation';
+import { ensureWebPluginsSynced } from '../plugins/loader';
+import '../upstreams';
 import { useAuthStore } from '../stores/auth-store';
 import type { Route } from './+types/dashboard';
+import type { DashboardOutletContext } from './dashboard-context';
 import { isDashboardWorkspaceHandle, readDashboardSubpageRoot } from './dashboard-route-handle';
 import { requireDashboardSession } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
@@ -30,9 +32,14 @@ import {
   type PageHeaderHost,
 } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
-import { fluentComponents, PAGE_ENTER_EASING, PAGE_ENTER_MS, PAGE_ENTER_OFFSET_PX } from '@floway-dev/web-winui';
-
-const { Button, DrawerBody, OverlayDrawer } = fluentComponents;
+import {
+  Button,
+  DrawerBody,
+  OverlayDrawer,
+  PAGE_ENTER_EASING,
+  PAGE_ENTER_MS,
+  PAGE_ENTER_OFFSET_PX,
+} from '@floway-dev/web-winui';
 
 const subpageDepth = (pathname: string, rootPath: string): number => {
   const normalizedRoot = rootPath.replace(/\/+$/, '');
@@ -61,14 +68,15 @@ export const resolveDashboardTransition = ({
   return 'entrance';
 };
 
-export interface DashboardOutletContext {
-  user: AuthUser;
-}
-
 export async function clientLoader() {
   requireDashboardSession();
+  const pluginsPromise = ensureWebPluginsSynced();
   const user = await useAuthStore.getState().refresh();
-  if (user) return null;
+  if (user) {
+    await pluginsPromise;
+    return null;
+  }
+  pluginsPromise.catch(() => {});
   const error = useAuthStore.getState().error;
   if (error) throw new Error(error.message, { cause: error });
   throw redirect('/');
@@ -93,6 +101,8 @@ function DashboardShell({ user }: { user: AuthUser }) {
   // ../winui/page-transition.css.ts says why. React state and a deliberate
   // one-turn wait both put frames between the page appearing and it moving.
   const firstFrameRef = useRef<HTMLDivElement>(null);
+  const leavingFrameRef = useRef<HTMLDivElement>(null);
+  const lastHeaderHeightRef = useRef<number | null>(null);
   const entranceStarted = useRef(false);
   useLayoutEffect(() => {
     // StrictMode double-invokes layout effects in development; a second
@@ -126,12 +136,44 @@ function DashboardShell({ user }: { user: AuthUser }) {
   // own scroll position while it leaves.
   const page = <DashboardPageScroller workspace={workspace}>{outlet}</DashboardPageScroller>;
   const frames = usePageFrames(page, { resolveTransition: resolveDashboardTransition, subpageRoot });
+  const leavingFrame = frames.find(frame => frame.leaving);
+  const currentFrame = frames.find(frame => !frame.leaving)!;
+
+  useLayoutEffect(() => {
+    if (!headerHost) return;
+    lastHeaderHeightRef.current = headerHost.getBoundingClientRect().height;
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      lastHeaderHeightRef.current = headerHost.getBoundingClientRect().height;
+    });
+    observer.observe(headerHost);
+    return () => observer.disconnect();
+  }, [headerHost]);
+
+  // WinUI's NavigationView snaps HeaderContent between HeaderVisible and
+  // HeaderCollapsed without a transition
+  // (https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.cpp#L4565-L4570),
+  // which jumps the outgoing content frame whenever a route changes header
+  // height (e.g. narrow viewports stacking actions on one page and not the
+  // next, or a route without PageHeader). Compensate on the leaving frame's
+  // margin-top before paint so it exits from its pre-navigation y-coordinate
+  // and height while keeping `translate` free for the leave animation.
+  useLayoutEffect(() => {
+    if (!headerHost) return;
+    const nextHeight = headerHost.getBoundingClientRect().height;
+    const previousHeight = lastHeaderHeightRef.current;
+    lastHeaderHeightRef.current = nextHeight;
+    const leavingEl = leavingFrameRef.current;
+    if (!leavingEl || previousHeight === null) return;
+    const delta = previousHeight - nextHeight;
+    leavingEl.style.marginTop = Math.abs(delta) < 0.01 ? '' : `${delta}px`;
+  }, [currentFrame.id, leavingFrame?.id, headerHost]);
 
   return (
     <OutcomeToastProvider>
       <PageHeaderHostContext.Provider value={headerHostContext}>
         <a
-          className="fixed left-3 top-3 z-[100000] -translate-y-20 rounded-md bg-fui-bg1 px-3 py-2 text-fui-fg1 shadow-lg focus:translate-y-0"
+          className="fixed left-3 top-3 z-[100000] [transform:translateY(-5rem)] rounded-md bg-fui-bg1 px-3 py-2 text-fui-fg1 [box-shadow:0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] focus:[transform:translateY(0)]"
           href="#dashboard-main"
         >
           {t('app.navigation.skip')}
@@ -163,7 +205,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
                 inert={frame.leaving}
                 key={frame.id}
                 onAnimationEnd={frame.onAnimationEnd}
-                ref={frame.id === 0 && !frame.leaving ? firstFrameRef : undefined}
+                ref={frame.leaving ? leavingFrameRef : frame.id === 0 ? firstFrameRef : undefined}
                 tabIndex={frame.leaving ? undefined : -1}
               >
                 <PageLeavingFrameContext.Provider value={frame.leaving}>
@@ -188,8 +230,6 @@ function DashboardShell({ user }: { user: AuthUser }) {
     </OutcomeToastProvider>
   );
 }
-
-export const useDashboardOutletContext = (): DashboardOutletContext => useOutletContext<DashboardOutletContext>();
 
 function DashboardPageScroller({ children, workspace }: { children: ReactNode; workspace: boolean }) {
   const location = useLocation();

@@ -1,4 +1,5 @@
 export { createAsyncMessageQueue } from './lib/async-queue.ts';
+export { createOutboundWebSocketSlot } from './lib/outbound-websocket.ts';
 export {
   defineHttpRoute,
   type CompiledGatewayHttpRoute,
@@ -65,6 +66,7 @@ export { bridgeTranslatedStream } from './lib/translate-stream.ts';
 export {
   createGatewayServices,
   responsesContentHasherFor,
+  type DataPlaneWithUpstreamKind,
   type ReauthenticateResult,
 } from './services.ts';
 export {
@@ -92,7 +94,6 @@ export {
   type InboundWebSocketResponseValue,
   type UpstreamTranslationMeta,
   type UsageEntry,
-  type WebSocketMessage,
 } from './space.ts';
 export { applyTranslationDumpStage } from './stages/apply-translation-dump.ts';
 export {
@@ -100,7 +101,14 @@ export {
   createCollectStreamStage,
   type StreamCollector,
 } from './stages/collect-stream.ts';
-export { createDispatchUpstreamStage } from './stages/dispatch-upstream.ts';
+export {
+  createDispatchUpstreamStage,
+  createUpstreamBranchDispatchStage,
+  setDynamicUpstreamBranchResolver,
+  type CompiledUpstreamBranch,
+  type DynamicUpstreamBranchResolver,
+  type UpstreamBranchRequest,
+} from './stages/dispatch-upstream.ts';
 export {
   createEarlyStreamStage,
   createInboundEarlyStreamStage,
@@ -123,7 +131,6 @@ export {
   createWebSocketSessionStage,
   webSocketMessageBytes,
   webSocketMessageText,
-  wsBinaryMessage,
   wsTextMessage,
   type WebSocketSessionContext,
 } from './stages/websocket-session.ts';

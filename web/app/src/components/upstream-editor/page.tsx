@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { api, callApi } from '../../api/client';
 import type { UpstreamRecord } from '../../api/types';
 import { useTranslation } from '../../i18n/translation';
-import { upstreamWebRegistry } from '../../upstreams';
+import { useRequiredUpstreamWebRegistration } from '../../upstreams';
 import { UpstreamConfigSidebar } from './config-sidebar';
 import {
   canFetchModelCatalog,
@@ -17,6 +17,7 @@ import {
   hasUnsavedDiscoveryInputs,
   isPersisted,
   isOAuthUpstream,
+  isPluginConfigReadOnly,
   modelPrefixIsValid,
   modelsEditable,
   updateBody,
@@ -26,13 +27,10 @@ import {
   type UpstreamEditorValues,
 } from './data';
 import { modelsAreValid } from './model-validation';
-import { parseModels } from './models-yaml';
 import { configSectionSearch, isConfigSectionError, UpstreamWorkspace, type ModelsYamlDraft } from './workspace';
 import { canonicalJson, useEntryRewrite, useMediaQuery } from '@floway-dev/web-lib';
-import { BackNavigationButton, ConfirmDialog, PANE_GAP_CLASS, PINNED_CARD_FILL_CLASS, OutcomeMessageBar, useOutcomeToasts, Panel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Button, Spinner, Text } = fluentComponents;
+import { ConfirmDialog, PANE_GAP_CLASS, PINNED_CARD_FILL_CLASS, OutcomeMessageBar, PageHeader, useOutcomeToasts, Panel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
+import { Button, Spinner, Text } from '@floway-dev/web-winui';
 
 // Where the editor's two panes stop sitting side by side, which every
 // max-[1050px] class below restates: UnoCSS reads class names from the source
@@ -49,6 +47,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
   const rewrite = useEntryRewrite();
   const toasts = useOutcomeToasts();
   const [record, setRecord] = useState(data.record);
+  const registration = useRequiredUpstreamWebRegistration(record.kind);
   const editLevel = data.editLevel;
   // View-only access is a read of the record's configuration, not an edit at
   // level `off`; the editor has to withdraw every mutation control either way.
@@ -92,8 +91,8 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
     if (values.modelPrefix && !modelPrefixIsValid(values.modelPrefix.prefix)) ctx.addIssue({ code: 'custom', message: 'upstreams.editor.prefixInvalid', path: ['modelPrefix'] });
     if (values.modelPrefix?.addressable.length === 0) ctx.addIssue({ code: 'custom', message: 'upstreams.editor.validation.prefix', path: ['modelPrefix'] });
     if (!modelsAreValid(values.manualModels, record.kind)) ctx.addIssue({ code: 'custom', message: 'upstreams.editor.validation.models', path: ['manualModels'] });
-    upstreamWebRegistry.get(record.kind).validateForm?.(values, data.mode, ctx);
-  }), [data.mode, record.kind]);
+    if (!isPluginConfigReadOnly(record)) registration.validateForm?.(values, data.mode, ctx);
+  }), [data.mode, record, registration]);
   const form = useForm<UpstreamEditorValues>({
     defaultValues: initialValues,
     mode: 'onBlur',
@@ -143,7 +142,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
   }, [hasUnsavedChanges]);
 
   const manualModelsDirty = Boolean(formState.dirtyFields.manualModels);
-  const manualOverridesShadowAuto = upstreamWebRegistry.get(record.kind).manualOverridesShadowAuto?.(record.config) === true;
+  const manualOverridesShadowAuto = !isPluginConfigReadOnly(record) && registration.manualOverridesShadowAuto?.(record.config) === true;
   const discoveryInputsDirty = hasUnsavedDiscoveryInputs(formState.dirtyFields)
     || (manualOverridesShadowAuto && manualModelsDirty);
   const oauth = isOAuthUpstream(record);
@@ -216,6 +215,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
     }
     let yamlModelsChanged = false;
     if (modelsYamlDraft !== null) {
+      const { parseModels } = await import('./models-yaml');
       const parsed = parseModels(modelsYamlDraft.text, record.kind);
       if (!parsed.ok) {
         setModelsYamlDraft({ ...modelsYamlDraft, error: parsed.message });
@@ -261,8 +261,24 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
     })();
   };
 
+  // Disabled on a clean form only in edit mode: a create form opens on a
+  // prefilled blueprint and is clean at first render, yet still has something
+  // to send, and its credential gates are submit-time schema issues that only
+  // Save can raise. An invalid colour draft counts as a change, keeping the
+  // button live for the press that surfaces the field's own error.
   const saveButton = !readOnly && <Button appearance="primary" disabled={data.mode === 'edit' && !hasUnsavedChanges} disabledFocusable={saving} icon={saving ? <Spinner size="tiny" /> : <SaveRegular />} onClick={() => void submitForm()}>{t('upstreams.editor.actions.save')}</Button>;
-  const unsavedNote = hasUnsavedChanges && <Text size={200} className="text-fui-fg2">{t('upstreams.editor.unsaved')}</Text>;
+  const unsavedNote = hasUnsavedChanges && <Text size={200} className="text-fui-fg2" wrap={false}>{t('upstreams.editor.unsaved')}</Text>;
+  const currentBreadcrumbLabel = isPersisted(record)
+    ? record.name
+    : t(data.mode === 'create' && data.origin === 'copy'
+        ? 'upstreams.editor.documentTitleCopy'
+        : 'upstreams.editor.documentTitleNew');
+  const headerActions = !singleColumn && (unsavedNote || saveButton)
+    ? <>
+        {unsavedNote}
+        {saveButton}
+      </>
+    : undefined;
   const configSidebar = <UpstreamConfigSidebar
     catalogAvailable={catalogAvailable}
     discovered={discovered ?? []}
@@ -280,20 +296,15 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
         is not. */}
     {/* One column grows with its content and the page scrolls it: held to the
         viewport, the panes became two short windows each scrolling alone. */}
-    <div className="flex flex-col gap-[14px] h-full min-h-0 pt-[19px] max-[1050px]:h-auto max-[680px]:pt-[13px]">
-      <header className="flex flex-wrap items-center gap-3 min-w-0">
-        <BackNavigationButton to="/dashboard/providers/upstreams">{t('upstreams.editor.actions.back')}</BackNavigationButton>
-        {!singleColumn && unsavedNote}
-        {/* Disabled on a clean form only in edit mode: a create form opens on a
-            prefilled blueprint and is clean at first render, yet still has
-            something to send, and its credential gates are submit-time schema
-            issues that only Save can raise. An invalid colour draft counts as a
-            change, keeping the button live for the press that surfaces the
-            field's own error. */}
-        <div className="ml-auto flex items-center gap-2">
-          {!singleColumn && saveButton}
-        </div>
-      </header>
+    <div className="flex flex-col gap-[14px] h-full min-h-0 max-[1050px]:h-auto">
+      <PageHeader
+        actions={headerActions}
+        breadcrumbAriaLabel={t('upstreams.breadcrumbLabel')}
+        segments={[
+          { label: t('upstreams.title'), to: '/dashboard/providers/upstreams' },
+          { label: currentBreadcrumbLabel },
+        ]}
+      />
       {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
       {singleColumn
         ? workspace
@@ -303,13 +314,13 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
             </Panel>
             {workspace}
           </div>}
-      {/* The header scrolls away with the page in one column, so Save follows
-          the reader down instead, for as long as there is something to save
-          or a save under way: a clean saved record leaves nothing for it.
-          Held the page inset clear of the scrollport's bottom, which is where
-          the page's own padding leaves it at rest, so it does not jump on
-          reaching the end. `!` because Fluent's Card positions itself
-          relative from a sheet injected after the utility sheet. */}
+      {/* Save is withheld from the single-column header so it follows the
+          reader down instead, for as long as there is something to save or a
+          save under way: a clean saved record leaves nothing for it. Held the
+          page inset clear of the scrollport's bottom, which is where the
+          page's own padding leaves it at rest, so it does not jump on reaching
+          the end. `!` because Fluent's Card positions itself relative from a
+          sheet injected after the utility sheet. */}
       {singleColumn && !readOnly && (data.mode !== 'edit' || hasUnsavedChanges || saving) && <Panel className={`!sticky bottom-[var(--floway-page-inset)] z-[1] !flex-row !items-center !justify-end !gap-3 min-w-0 ${PINNED_CARD_FILL_CLASS}`}>
         {unsavedNote}
         {saveButton}

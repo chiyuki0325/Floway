@@ -5,6 +5,7 @@ import {
   filterResponseHeaders,
   serializeBufferedHttpResponseBody,
   toOwnedBytes,
+  type DataPlaneWithUpstreamKind,
   type GatewayAuth,
   type GatewayServices,
   type HostErrorRenderer,
@@ -15,7 +16,7 @@ import { parseMultipartZeroCopy } from './multipart.ts';
 import { DumpAccumulator } from '@floway-dev/gateway-dump';
 import {
   apiKeyFromContext,
-  authenticateRequest,
+  authenticateDataPlaneRequest,
   backgroundSchedulerFromContext,
   clientSettingsFromContext,
   effectiveUpstreamIdsFromContext,
@@ -84,10 +85,15 @@ export const parseHttpRequestBody = async (
         }).formData();
         const parts: HttpMultipartPart[] = [];
         for (const [name, value] of form.entries()) {
-          parts.push({
-            name,
-            value: value instanceof File ? await fileToUploadedFile(value) : value,
-          });
+          if (value instanceof File) {
+            parts.push({
+              name,
+              ...(value.type ? { contentType: value.type } : {}),
+              value: await fileToUploadedFile(value),
+            });
+          } else {
+            parts.push({ name, value });
+          }
         }
         return { kind: 'multipart', parts };
       } catch {
@@ -120,6 +126,7 @@ const FLOWAY_AUTH_HEADERS = [
   'authorization',
   'x-api-key',
   'x-goog-api-key',
+  'x-floway-admin-key',
   'x-floway-session',
 ] as const;
 
@@ -157,7 +164,7 @@ export const createDataPlaneAuthMiddleware = (
 ) => async (c: AuthedContext, next: Next): Promise<Response | undefined> => {
   let failure: AuthFailure | null;
   try {
-    failure = await authenticateRequest(c, { allowSession: false });
+    failure = await authenticateDataPlaneRequest(c);
   } catch (error) {
     return renderBufferedInboundHttpResponse(resolveRenderHostError(c)({ kind: 'panic', error }));
   }
@@ -224,6 +231,7 @@ export const servePipelineHttp = async (
   options: {
     readonly entry: CompiledPipeline<InboundHttpRequest, InboundHttpResponse, GatewayServices>;
     readonly renderHostError: HostErrorRenderer;
+    readonly withUpstreamKind?: DataPlaneWithUpstreamKind;
   },
 ): Promise<Response> => {
   const startedAt = Date.now();
@@ -260,12 +268,17 @@ export const servePipelineHttp = async (
         },
       );
 
+  const withUpstreamKind = options.withUpstreamKind === undefined
+    ? undefined
+    : <T>(kind: string, fn: () => Promise<T>) => options.withUpstreamKind!(kind, bindings, fn);
+
   const services = createGatewayServices({
     auth,
     startedAt,
     runtimeLocation,
     bindings,
     dump,
+    ...(withUpstreamKind !== undefined ? { withUpstreamKind } : {}),
   });
 
   const inboundSignal = c.req.raw.signal;

@@ -1,9 +1,7 @@
 import type { TFunction } from '../../i18n/translation';
 import { limitKeysForKind, type ModelLimitKey } from './limits';
-import type { ModelKind, ModelLimits } from '@floway-dev/upstream-shared';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Field, Input } = fluentComponents;
+import type { ModelEndpoints, ModelKind, ModelLimits } from '@floway-dev/upstream-shared';
+import { Field, Input } from '@floway-dev/web-winui';
 
 // The three limits the gateway surfaces, in the order every editor states
 // them. Labels are shared because both the upstream editor and the alias
@@ -25,6 +23,7 @@ const LIMIT_EXAMPLES: Readonly<Record<ModelLimitKey, string>> = {
 // only which fields the kind has and hands back the raw string.
 export function ModelLimitsFields({
   columnGapClass,
+  endpoints,
   limits,
   onChange,
   readOnly,
@@ -33,6 +32,7 @@ export function ModelLimitsFields({
   errorFor,
 }: {
   columnGapClass: string;
+  endpoints?: ModelEndpoints | undefined;
   limits: ModelLimits | undefined;
   onChange: (key: ModelLimitKey, raw: string) => void;
   readOnly: boolean;
@@ -40,7 +40,7 @@ export function ModelLimitsFields({
   kind: ModelKind;
   errorFor?: ((key: ModelLimitKey) => string | undefined) | undefined;
 }) {
-  const keys = limitKeysForKind(kind);
+  const keys = limitKeysForKind(kind, endpoints);
   if (keys.length === 0) return null;
   return <div className={`grid gap-4 max-[760px]:grid-cols-1 ${columnGapClass} ${keys.length === 3 ? 'grid-cols-3' : 'grid-cols-1'}`}>
     {keys.map(key => {

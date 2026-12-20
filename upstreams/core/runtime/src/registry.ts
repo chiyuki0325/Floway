@@ -2,19 +2,22 @@ import type { UpstreamPipelineMap } from './pipeline/space.ts';
 import type { UpstreamRuntimeRepo } from './repo.ts';
 import type { UpstreamScheduledOptions } from './scheduled.ts';
 import type { Fetcher } from '@floway-dev/http';
-import type { UpstreamKind, UpstreamModel, UpstreamModelConfig, UpstreamOptionDefaults, UpstreamRecord } from '@floway-dev/upstream-shared';
+import {
+  createLayeredUpstreamRegistry,
+  type LayeredUpstreamRegistry,
+  type UpstreamCatalogMode,
+  type UpstreamKind,
+  type UpstreamModel,
+  type UpstreamModelConfig,
+  type UpstreamOptionDefaults,
+  type UpstreamRecord,
+} from '@floway-dev/upstream-shared';
 
 export interface UpstreamGetModelsOptions {
   readonly fetcher: Fetcher;
   readonly repo: UpstreamRuntimeRepo;
   readonly manualModels?: readonly UpstreamModelConfig[];
 }
-
-// Describes how an upstream produces its model catalog:
-// - `'remote'`: models are discovered exclusively from the upstream API.
-// - `'local-manual'`: models come solely from operator-defined manual models.
-// - `'hybrid'`: operator manual models overlay remote discovery.
-export type UpstreamCatalogMode = 'remote' | 'local-manual' | 'hybrid';
 
 // Complete upstream registration for one `UpstreamKind`: static pipeline map
 // for data-plane dispatch plus management hooks (`defaultOptions`, `catalogMode`,
@@ -31,42 +34,27 @@ export interface UpstreamRegistration {
   readonly runScheduledTask?: (record: UpstreamRecord, options: UpstreamScheduledOptions) => Promise<void>;
 }
 
-export interface UpstreamRegistry {
+export interface UpstreamRegistry extends LayeredUpstreamRegistry<UpstreamRegistration> {
   register(registration: UpstreamRegistration): void;
-  get(kind: UpstreamKind): UpstreamRegistration;
-  list(): readonly UpstreamRegistration[];
-  replaceAllForTesting(next: readonly UpstreamRegistration[]): readonly UpstreamRegistration[];
+  getVersion(): number;
+  replaceAllForTesting(registrations: readonly UpstreamRegistration[]): readonly UpstreamRegistration[];
 }
 
-const registrations = new Map<UpstreamKind, UpstreamRegistration>();
+const {
+  registry,
+  registerBuiltin,
+  getVersion,
+  replaceAllBuiltinsForTesting,
+} = createLayeredUpstreamRegistry<UpstreamRegistration>({
+  entryLabel: 'Upstream',
+  registryLabel: 'upstreamRegistry',
+});
 
 export const upstreamRegistry: UpstreamRegistry = {
-  register(registration) {
-    const existing = registrations.get(registration.kind);
-    if (existing === registration) return;
-    if (existing !== undefined) {
-      throw new Error(`Upstream kind "${registration.kind}" is already registered in upstreamRegistry`);
-    }
-    registrations.set(registration.kind, registration);
-  },
-  get(kind) {
-    const registration = registrations.get(kind);
-    if (registration === undefined) {
-      throw new Error(`Upstream kind "${kind}" is not registered in upstreamRegistry`);
-    }
-    return registration;
-  },
-  list() {
-    return [...registrations.values()];
-  },
-  replaceAllForTesting(next) {
-    const previous = [...registrations.values()];
-    registrations.clear();
-    for (const registration of next) {
-      upstreamRegistry.register(registration);
-    }
-    return previous;
-  },
+  ...registry,
+  register: registerBuiltin,
+  getVersion,
+  replaceAllForTesting: replaceAllBuiltinsForTesting,
 };
 
 export const upstreamRequiresNetworkForModels = (

@@ -104,7 +104,7 @@ describe('pipelines/image/openai-images', () => {
     await seedImageModel(env, makeTestUpstreamModel({
       id: 'gpt-image-2',
       upstreamModelId: 'gpt-image-2',
-      kind: 'image',
+      kind: 'generation',
       endpoints: { openaiImagesGenerations: {} },
     }));
 
@@ -116,7 +116,7 @@ describe('pipelines/image/openai-images', () => {
         openaiImagesGenerations: async ({ payload }) => {
           seenPayloads.push(payload);
           return {
-            'outbound.http.dialStartedAt': performance.now(),
+            'outbound.dialStartedAt': performance.now(),
             response: operationOk(
               { status: 200, headers: [['content-type', 'application/json']] },
               {
@@ -183,7 +183,7 @@ describe('pipelines/image/openai-images', () => {
     await seedImageModel(env, makeTestUpstreamModel({
       id: 'gpt-image-edit',
       upstreamModelId: 'gpt-image-edit',
-      kind: 'image',
+      kind: 'generation',
       endpoints: { openaiImagesEdits: {} },
     }));
 
@@ -195,7 +195,7 @@ describe('pipelines/image/openai-images', () => {
         openaiImagesEdits: async ({ payload }) => {
           seenEdits.push(payload);
           return {
-            'outbound.http.dialStartedAt': performance.now(),
+            'outbound.dialStartedAt': performance.now(),
             response: operationOk(
               { status: 200, headers: [['content-type', 'application/json']] },
               {
@@ -345,8 +345,8 @@ describe('pipelines/image/openai-images', () => {
           model: makeTestUpstreamModel({
             id: 'gemini-3.1-flash-image',
             upstreamModelId: 'gemini-3.1-flash-image',
-            kind: 'chat',
-            chat: { modalities: { input: ['text', 'image'], output: ['text', 'image'] } },
+            kind: 'generation',
+            generation: { modalities: { input: ['text', 'image'], output: ['text', 'image'] } },
             endpoints: { geminiGenerateContent: {} },
           }),
         },
@@ -355,8 +355,8 @@ describe('pipelines/image/openai-images', () => {
           model: makeTestUpstreamModel({
             id: 'gemini-2.5-flash',
             upstreamModelId: 'gemini-2.5-flash',
-            kind: 'chat',
-            chat: { modalities: { input: ['text', 'image'], output: ['text'] } },
+            kind: 'generation',
+            generation: { modalities: { input: ['text', 'image'], output: ['text'] } },
             endpoints: { geminiGenerateContent: {} },
           }),
         },
@@ -373,7 +373,7 @@ describe('pipelines/image/openai-images', () => {
           seenPayloads.push(req.payload);
           if (mode === 'transparent-400') {
             return {
-              'outbound.http.dialStartedAt': performance.now(),
+              'outbound.dialStartedAt': performance.now(),
               response: err({
                 kind: 'protocol',
                 head: { status: 400, headers: [['content-type', 'application/json']] },
@@ -433,7 +433,7 @@ describe('pipelines/image/openai-images', () => {
             });
           })());
           return {
-            'outbound.http.dialStartedAt': performance.now(),
+            'outbound.dialStartedAt': performance.now(),
             response: operationOk({ status: 200, headers: [['content-type', 'text/event-stream']] }, stream),
           };
         },
@@ -612,7 +612,7 @@ describe('pipelines/image/openai-images', () => {
     });
   });
 
-  it('translates OpenAI Images edits (upload, inline, external URL, SSE, mask/file_id rejection) and fails over mixed image alias to Gemini', async () => {
+  it('translates OpenAI Images edits (upload, inline, external URL, SSE, mask/file_id rejection) and fails over mixed generation alias to Gemini', async () => {
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
     const pngB64 = encodeBase64(pngBytes);
     const env = createTestPipelineEnv({
@@ -628,21 +628,21 @@ describe('pipelines/image/openai-images', () => {
     await seedImageModel(env, makeTestUpstreamModel({
       id: 'gpt-image-2',
       upstreamModelId: 'gpt-image-2',
-      kind: 'image',
+      kind: 'generation',
       endpoints: { openaiImagesGenerations: {}, openaiImagesEdits: {} },
     }), 'up_openai_img');
     await seedImageModel(env, makeTestUpstreamModel({
       id: 'gemini-3.1-flash-image',
       upstreamModelId: 'gemini-3.1-flash-image',
-      kind: 'chat',
-      chat: { modalities: { input: ['text', 'image'], output: ['text', 'image'] } },
+      kind: 'generation',
+      generation: { modalities: { input: ['text', 'image'], output: ['text', 'image'] } },
       endpoints: { geminiGenerateContent: {} },
     }), 'up_gemini_img');
 
     await env.repo.modelAliases.insert({
       id: 'alias_mixed_img',
       name: 'mixed-image-alias',
-      kind: 'image',
+      kind: 'generation',
       selection: 'first-available',
       displayName: null,
       visibleInModelsList: true,
@@ -665,7 +665,7 @@ describe('pipelines/image/openai-images', () => {
         openaiImagesGenerations: async () => {
           dialed.push('openaiImagesGenerations');
           return {
-            'outbound.http.dialStartedAt': performance.now(),
+            'outbound.dialStartedAt': performance.now(),
             response: err({
               kind: 'raw',
               head: { status: 503, headers: [] },
@@ -696,7 +696,7 @@ describe('pipelines/image/openai-images', () => {
             });
           })());
           return {
-            'outbound.http.dialStartedAt': performance.now(),
+            'outbound.dialStartedAt': performance.now(),
             response: operationOk({ status: 200, headers: [['content-type', 'text/event-stream']] }, stream),
           };
         },
@@ -793,7 +793,7 @@ describe('pipelines/image/openai-images', () => {
         error: { type: 'invalid_request_error', param: 'images[0].image_url', code: 'invalid_value' },
       });
 
-      // 4. Mixed image alias fails over from gpt-image-2 (503) to gemini-3.1-flash-image (200).
+      // 4. Mixed generation alias fails over from gpt-image-2 (503) to gemini-3.1-flash-image (200).
       dialed.length = 0;
       const failoverRes = await app.request('http://localhost/v1/images/generations', {
         method: 'POST',

@@ -9,6 +9,7 @@ import { useLocale } from '@floway-dev/web-i18n';
 import { dateTime, relativeTime, shortDate, slideForwardNavigation, useNow } from '@floway-dev/web-lib';
 import {
   ConfirmFlyoutPopover,
+  SETTINGS_CARD_TRIGGER_PROPS,
   SETTINGS_PAGE_CLASS,
   SettingsCard,
   Switch,
@@ -18,9 +19,7 @@ import {
   useRouteAddress,
   type ClipboardCopy,
 } from '@floway-dev/web-ui';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const {
+import {
   Button,
   Menu,
   MenuItem,
@@ -31,7 +30,7 @@ const {
   Tooltip,
   makeStyles,
   mergeClasses,
-} = fluentComponents;
+} from '@floway-dev/web-winui';
 
 const RELATIVE_REFRESH_MS = 30_000;
 
@@ -246,8 +245,8 @@ function ApiKeyCardRow({
     >
       <a
         {...metaAddress}
+        {...SETTINGS_CARD_TRIGGER_PROPS}
         className={styles.metaLink}
-        data-settings-card-trigger=""
         tabIndex={-1}
       >
         <span className={styles.metaPart}>{upstreamsSummary}</span>

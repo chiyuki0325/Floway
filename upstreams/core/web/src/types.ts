@@ -1,7 +1,6 @@
 import {
-  CHAT_ENDPOINT_KEYS,
-  type ChatEndpointKey,
-  type ImageEndpointKey,
+  GENERATION_ENDPOINT_KEYS,
+  type GenerationEndpointKey,
   type ModelPrefixConfig,
   type ProxyFallbackEntry,
   type QuotaDisplay,
@@ -27,19 +26,23 @@ export interface UpstreamWebRecordBase {
   created_at: string;
   updated_at: string;
   option_overrides: UpstreamOptionOverrides;
-  option_defaults: UpstreamOptionDefaults;
+  option_defaults: UpstreamOptionDefaults | null;
   disabled_public_model_ids: string[];
   proxy_fallback_list: ProxyFallbackEntry[];
   model_prefix: ModelPrefixConfig | null;
   hue: number;
   max_concurrent_requests?: number | null;
   modelsCache: ModelsCacheStatus;
+  pluginUnavailable?: boolean;
   config: unknown;
   state: unknown;
   manual_models?: UpstreamModelConfig[];
 }
 
-export type CopyableUpstreamBase = Omit<UpstreamWebRecordBase, 'kind' | 'config' | 'state' | 'manual_models'>;
+export type CopyableUpstreamBase = Omit<
+  UpstreamWebRecordBase,
+  'kind' | 'config' | 'state' | 'manual_models' | 'pluginUnavailable'
+>;
 
 export interface UpstreamEditorValues<TConfig = unknown, TState = unknown> {
   name: string;
@@ -107,8 +110,7 @@ export interface ModelValidationIssue {
   message: string;
 }
 
-export { CHAT_ENDPOINT_KEYS, type ChatEndpointKey };
-export type SelectableEndpointKey = ChatEndpointKey | ImageEndpointKey;
+export { GENERATION_ENDPOINT_KEYS, type GenerationEndpointKey };
 
 const ENDPOINT_LABELS = {
   openaiCompletions: 'OpenAI Completions',
@@ -118,13 +120,13 @@ const ENDPOINT_LABELS = {
   geminiGenerateContent: 'Gemini GenerateContent',
   openaiImagesGenerations: 'OpenAI Images Generations',
   openaiImagesEdits: 'OpenAI Images Edits',
-} as const satisfies Record<SelectableEndpointKey, string>;
+} as const satisfies Record<GenerationEndpointKey, string>;
 
 export interface EndpointOption {
-  readonly key: SelectableEndpointKey;
+  readonly key: GenerationEndpointKey;
   readonly label: string;
 }
 
 export const endpointOptionsFor = (
-  keys: readonly SelectableEndpointKey[],
+  keys: readonly GenerationEndpointKey[],
 ): EndpointOption[] => keys.map(key => ({ key, label: ENDPOINT_LABELS[key] }));

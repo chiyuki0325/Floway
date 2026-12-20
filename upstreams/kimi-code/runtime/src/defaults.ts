@@ -2,12 +2,10 @@ import type { UpstreamOptionDefaults } from '@floway-dev/upstream';
 
 export const KIMI_CODE_DEFAULT_OPTIONS: UpstreamOptionDefaults = {
   vendorDialect: 'standard',
-  streamItemSerialization: 'auto',
   usageCachedTokensAccounting: 'auto',
   stripPromptCacheKey: false,
   instructionRole: 'preserve',
   inlineSystem: 'keep',
-  disableReasoningOnForcedToolChoice: false,
   emptyToolsToolChoiceNone: false,
   openaiChatCompletionsCustomTools: 'shim',
   openaiResponsesCompaction: 'shim',
@@ -34,6 +32,7 @@ export const KIMI_CODE_DEFAULT_OPTIONS: UpstreamOptionDefaults = {
   openaiResponsesStandaloneToolOutput: 'shim',
   openaiResponsesNullUnresolvedFunctionCallNamespace: true,
   openaiResponsesStore: 'preserve',
+  openaiResponsesPersistentEffort: { preset: 'off' },
   anthropicMessagesWebSearch: 'shim',
   anthropicMessagesStripBillingAttribution: true,
   geminiGenerateContentWebSearch: 'shim',

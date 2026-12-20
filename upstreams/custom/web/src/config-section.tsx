@@ -2,14 +2,15 @@ import { ChevronDown12Regular } from '@fluentui/react-icons';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 
 import { CustomIngressHeaderRules } from './ingress-header-rules';
+import { PATH_OVERRIDE_OPTIONS } from './path-override-options';
 import { useTranslation } from './translation';
 import type { CustomDashboardUpstreamRecord } from '@floway-dev/upstream-custom-control-plane';
 import { CUSTOM_OPENAI_RESPONSES_RETENTION_MAX_SECONDS } from '@floway-dev/upstream-custom-shared';
 import {
   ApiKeySecretField,
-  CHAT_ENDPOINT_KEYS,
   EditorSection,
   endpointOptionsFor,
+  GENERATION_ENDPOINT_KEYS,
   type UpstreamConfigSectionProps,
   type UpstreamEditorValues,
 } from '@floway-dev/upstream-web';
@@ -19,30 +20,19 @@ import {
   Input,
   RetentionDurationControl,
   Switch,
+  SwitchSetting,
   TWO_COLUMN_FORM_CLASS,
   type RetentionValue,
 } from '@floway-dev/web-ui';
-import { InlineMarkdown } from '@floway-dev/web-ui/markdown';
-import { fluentComponents } from '@floway-dev/web-winui';
-
-const { Checkbox, Field, Menu, MenuItemRadio, MenuList, MenuPopover, MenuTrigger } = fluentComponents;
-
-// Every override the custom provider accepts, in the order the editor lists it:
-// the key the config stores it under, the protocol name shown beside it, and
-// the path it resolves to when unset. This is not a projection of the endpoint
-// keys: `rerank` and `decision` pick their path per model, and OpenAI Search is
-// the one overridable surface with no `ModelEndpoints` key of its own.
-export const PATH_OVERRIDE_OPTIONS = [
-  { path: '/completions', label: 'OpenAI Completions', defaultPath: '/v1/completions' },
-  { path: '/chat/completions', label: 'OpenAI Chat Completions', defaultPath: '/v1/chat/completions' },
-  { path: '/responses', label: 'OpenAI Responses', defaultPath: '/v1/responses' },
-  { path: '/messages', label: 'Anthropic Messages', defaultPath: '/v1/messages' },
-  { path: '/v1beta/models', label: 'Gemini Models', defaultPath: '/v1beta/models' },
-  { path: '/embeddings', label: 'OpenAI Embeddings', defaultPath: '/v1/embeddings' },
-  { path: '/alpha/search', label: 'OpenAI Search', defaultPath: '/v1/alpha/search' },
-  { path: '/images/generations', label: 'OpenAI Images Generations', defaultPath: '/v1/images/generations' },
-  { path: '/images/edits', label: 'OpenAI Images Edits', defaultPath: '/v1/images/edits' },
-] as const;
+import {
+  Checkbox,
+  Field,
+  Menu,
+  MenuItemRadio,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+} from '@floway-dev/web-winui';
 
 const CUSTOM_OPENAI_RESPONSES_RETENTION_PRESETS = [
   { seconds: 3600 },
@@ -56,6 +46,16 @@ type CustomEditorConfig = Omit<CustomDashboardUpstreamRecord['config'], 'openaiR
 };
 
 type CustomFormValues = UpstreamEditorValues<CustomEditorConfig, CustomDashboardUpstreamRecord['state']>;
+
+function InlineCodeText({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(/`([^`]+)`/g).map((part, index) => (
+        index % 2 === 1 ? <code key={index}>{part}</code> : part
+      ))}
+    </>
+  );
+}
 
 export function CustomConfig({ readOnly }: UpstreamConfigSectionProps<CustomDashboardUpstreamRecord>) {
   const { t } = useTranslation();
@@ -148,7 +148,7 @@ export function CustomConfig({ readOnly }: UpstreamConfigSectionProps<CustomDash
               label={{
                 children: infoLabelSlot(
                   t('upstreamVendors.custom.editor.fields.openaiResponsesRetention'),
-                  <InlineMarkdown>{t('upstreamVendors.custom.editor.openaiResponsesRetentionHint')}</InlineMarkdown>,
+                  <InlineCodeText>{t('upstreamVendors.custom.editor.openaiResponsesRetentionHint')}</InlineCodeText>,
                 ),
               }}
               {...(invalid ? { validationMessage: t('ui.retention.invalid'), validationState: 'error' as const } : {})}
@@ -171,12 +171,25 @@ export function CustomConfig({ readOnly }: UpstreamConfigSectionProps<CustomDash
           );
         }}
       />
+      <Controller
+        control={control}
+        name="config.openaiResponsesWebSocket"
+        render={({ field }) => (
+          <SwitchSetting
+            checked={field.value}
+            description={t('upstreamVendors.custom.editor.openaiResponsesWebSocketHint')}
+            disabled={readOnly}
+            label={t('upstreamVendors.custom.editor.fields.openaiResponsesWebSocket')}
+            onChange={field.onChange}
+          />
+        )}
+      />
       <CustomIngressHeaderRules readOnly={readOnly} />
     </div>
   );
 }
 
-const endpointOptions = endpointOptionsFor(CHAT_ENDPOINT_KEYS);
+const endpointOptions = endpointOptionsFor(GENERATION_ENDPOINT_KEYS);
 
 function EndpointPicker({ readOnly }: { readOnly: boolean }) {
   const { t } = useTranslation();

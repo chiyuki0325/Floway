@@ -66,6 +66,7 @@ const zhHansCN = {
     },
     upstreams: {
       title: '上游',
+      breadcrumbLabel: '上游导航',
       empty: '尚未配置上游。添加上游后即可提供模型服务。',
       actions: {
         create: '新建上游',
@@ -142,7 +143,6 @@ const zhHansCN = {
         prefixInvalid: '前缀必须以 / 结尾，只能包含字母、数字、点、下划线、连字符或斜杠，且不超过 {{max, number}} 个字符。',
         prefixDescription: '作为字面前缀匹配传入的模型 ID，必须以 / 结尾。',
         actions: {
-          back: '返回上游列表',
           save: '保存更改',
           reorder: '拖动排序',
           remove: '移除',
@@ -195,6 +195,7 @@ const zhHansCN = {
         },
         options: {
           inheritedValue: '{{value}}（{{source}}）',
+          defaultUnavailable: '默认值不可用（插件未加载）',
           sources: {
             default: '默认',
             upstream: '上游',
@@ -220,15 +221,6 @@ const zhHansCN = {
                 deepseek: 'DeepSeek',
                 qwen: '阿里云百炼',
                 mistral: 'Mistral',
-              },
-            },
-            streamItemSerialization: {
-              label: '流式内容块串行化',
-              description: '将交错到达的流式内容块按顺序逐个输出',
-              details: '缓冲 Anthropic Messages 和 OpenAI Responses 中交错到达的流式内容块，等前一个块结束后再发送下一个。\n选择 **自动** 时，Floway 会在 Anthropic Messages 上自动为已知不兼容的客户端（特定版本的 Vercel AI SDK Anthropic 与 Anthropic JS SDK）开启；如果其他客户端也出现并发块异常，可改为 **始终串行** 。',
-              values: {
-                auto: '自动',
-                always: '始终串行',
               },
             },
             usageCachedTokensAccounting: {
@@ -264,11 +256,6 @@ const zhHansCN = {
                 'rewrite-disallowed': '仅改写不合规位置为 user',
                 'rewrite-all': '全部改写为 user',
               },
-            },
-            disableReasoningOnForcedToolChoice: {
-              label: '强制调用工具时关闭思考',
-              description: '当 `tool_choice` 强制调用工具时自动关闭思考',
-              details: '不少上游不支持在强制调用工具时同时开启思考，会直接拒收请求。\n开启后，Floway 会在转发前按对应协议自动关闭思考（支持 Anthropic Messages、OpenAI Chat Completions、OpenAI Responses 和 Gemini）。',
             },
             emptyToolsToolChoiceNone: {
               label: '工具列表为空时禁用工具选择',
@@ -360,6 +347,16 @@ const zhHansCN = {
               values: {
                 preserve: '遵循客户端',
                 'force-false': '强制无状态',
+              },
+            },
+            openaiResponsesPersistentEffort: {
+              label: 'Codex Persistent 模式映射',
+              description: '为非原生模型暴露 Codex 的 `persistent` 档位，并指定映射后的思考强度',
+              details: 'Codex 在 Persistent 模式下会通过 OpenAI Responses 发送 `reasoning.effort: "disabled"`。原生支持 Persistent 的模型始终直接透传，不受本选项影响。\n对于非原生模型，选择 **关闭** 时不会在 Codex 目录中暴露 Persistent 且不改写请求；选择 **原生** 时会暴露 Persistent，并将 `"disabled"` 映射为模型的默认思考强度（未声明默认强度时则省略该字段）；选择 **最高思考强度** 时会映射为模型声明的最高真实思考强度；选择或输入具体 effort 时会将 `"disabled"` 改写为对应强度后转发（支持 Responses、Chat Completions、Anthropic Messages 和 Gemini）。',
+              values: {
+                off: '关闭',
+                default: '原生',
+                highest: '最高思考强度',
               },
             },
             anthropicMessagesWebSearch: {
@@ -503,9 +500,8 @@ const zhHansCN = {
           visibleHint: '关闭只是不在列表中展示，别名仍然可以按名称请求',
         },
         kind: {
-          chat: '对话',
+          generation: '生成',
           embedding: '嵌入',
-          image: '图像',
           rerank: '重排序',
           transcription: '语音转文字',
           decision: '决策',
@@ -613,10 +609,12 @@ const zhHansCN = {
         },
         decisionPath: '路径覆盖',
         decisionPathHint: '留空则使用该协议的默认路径。',
+        decisionPathReadOnly: 'API 路径',
         decisionProtocol: 'Decision 协议',
         decisionTarget: 'Decision 目标',
         rerankPath: '路径覆盖',
         rerankPathHint: '留空则使用该协议的默认路径。',
+        rerankPathReadOnly: 'API 路径',
         rerankProtocol: 'Rerank 协议',
         rerankProtocols: {
           'cohere-v1': 'Cohere v1',
@@ -650,9 +648,8 @@ const zhHansCN = {
         source: '配置方式',
         kind: '类型',
         kindValue: {
-          chat: '对话',
+          generation: '生成',
           embedding: '嵌入',
-          image: '图像',
           transcription: '语音转文字',
           rerank: '重排序',
           decision: '决策',
@@ -751,6 +748,8 @@ const zhHansCN = {
         options: '模型选项',
         invalidEffort: '思考强度至少需要一个支持值，且默认值必须包含在支持列表中。',
         invalidBudget: '最大思考 Token 预算不能小于最小值。',
+        imageEndpointRequiresImageOutput: '包含 OpenAI Images 端点的模型必须勾选图像输出模态。',
+        imageOnlyEndpointsDisallowTextOutput: '仅包含 OpenAI Images 端点的模型不能勾选文本输出模态。',
         upstreamIdRequired: '请输入上游模型 ID。',
         endpointsRequired: '请至少选择一个支持的 API。',
         rerankTargetRequired: '请为此 API 选择 Rerank 目标。',
@@ -1785,6 +1784,142 @@ const zhHansCN = {
       confirmTitle: '确认导入',
       confirmMessage: '将首先删除所有现有数据。',
     },
+    plugins: {
+      title: '插件',
+      breadcrumbLabel: '插件面包屑导航',
+      empty: '尚未安装插件。',
+      list: {
+        ariaLabel: '插件列表',
+        usedBySummary: '{{first}} 及另外 {{count, number}} 个',
+      },
+      switcher: {
+        placeholder: '切换插件',
+        empty: '无匹配插件',
+        clearFilter: '清除筛选',
+        triggerAriaLabel: '切换插件，当前：{{name}}',
+      },
+      actions: {
+        install: '安装',
+        update: '更新',
+        chooseAnother: '重新选择文件',
+        download: '下载',
+        uninstall: '卸载',
+        uninstallInUse: '卸载（使用中）',
+        toggleNamed: '切换 {{name}} 状态',
+        actionsNamed: '{{name}} 的更多操作',
+      },
+      install: {
+        title: '安装插件',
+        description: '从 `.flwplg` 插件包安装或更新',
+        updateTitle: '更新插件',
+        validating: '正在校验 {{name}}…',
+        versionTransition: '{{from}} → {{to}}',
+        toast: {
+          pending: '正在安装 {{name}}',
+          success: '已安装 {{name}}',
+          updatePending: '正在更新 {{name}}',
+          updateSuccess: '已更新 {{name}}',
+        },
+      },
+      issues: {
+        incompatible: {
+          short: '不兼容',
+          title: '与当前 Floway 版本不兼容',
+          detail: '该插件的请求与设置界面已暂停。请安装更新后的 `.flwplg` 插件包。',
+        },
+        failedToStart: {
+          short: '启动失败',
+          title: '插件启动失败',
+          detail: '该插件的请求处理暂不可用，请安装修复后的 `.flwplg` 插件包。',
+        },
+        uiUnavailable: {
+          short: '设置界面不可用',
+          title: '设置界面不可用',
+          detail: '请求流量仍正常运行，但上游配置在更新该插件前仅支持只读查看。',
+        },
+        updateRecommended: {
+          short: '建议更新',
+          title: '建议更新插件',
+          detail: '宿主接口自该插件构建以来有变动，建议重新构建并安装新版 `.flwplg` 插件包。',
+        },
+        partial: {
+          short: '部分可用',
+          title: '插件部分功能不可用',
+          detail: '该插件的部分功能无法在当前 Floway 版本上加载。',
+        },
+      },
+      detail: {
+        documentTitle: '插件',
+        enabled: '启用',
+        enabledDescription: '禁用此插件后，其提供的功能将被禁用',
+        about: '关于',
+        pluginId: '插件 ID',
+        version: '版本',
+        author: '作者',
+        description: '简介',
+        provides: '提供上游',
+        usedBy: '引用上游',
+        usedByNone: '无',
+        issues: '问题',
+        sectionActions: '操作',
+        downloadDescription: '保存已安装的 `.flwplg` 插件包',
+        uninstallUsedBy: '正被 {{upstreams}} 使用',
+      },
+      diagnostics: {
+        errorCount_other: '{{count, number}} 个错误',
+        warningCount_other: '{{count, number}} 个警告',
+        side: {
+          server: '服务端',
+          web: '前端',
+        },
+      },
+      toast: {
+        toggle: {
+          pending: '正在更新 {{name}}',
+          enabled: '已启用 {{name}}',
+          disabled: '已禁用 {{name}}',
+        },
+        uninstall: {
+          pending: '正在卸载 {{name}}',
+          success: '已卸载 {{name}}',
+        },
+      },
+      uninstallDialog: {
+        title: '卸载插件',
+        message: '确定要卸载 {{name}} 吗？',
+      },
+      degraded: {
+        upstreamSummary: '插件不可用',
+        uiUnavailableSummary: '设置界面不可用',
+        modelsUnavailable: '不可用',
+        upstreamTooltip: '该上游对应的插件已禁用或不兼容。',
+        bannerTitle: '{{name}} 对应的插件不可用',
+        bannerDescription: '该上游对应的插件已禁用或不兼容。已保存的配置在下方以只读方式展示。',
+        uiUnavailableBannerTitle: '{{name}} 的设置界面不可用',
+        uiUnavailableBannerDescription: '请求流量仍正常运行，但连接配置在更新该插件前仅支持只读查看。',
+        configPreview: '已保存配置',
+      },
+      errorBoundary: {
+        title: '插件界面渲染失败',
+        description: '该插件在渲染配置界面时出现异常。已保存的配置在下方以只读方式展示。',
+      },
+      syncError: {
+        title: '插件界面同步失败',
+        detail: '无法从服务端同步插件界面资源：{{message}}',
+      },
+      development: {
+        title: '开发',
+        agentPromptTitle: 'Agent 提示词',
+        agentPromptDescription: '为编码 Agent 提供针对当前实例的插件开发提示词',
+        sdkTitle: '下载插件 SDK',
+        sdkSize: '{{size, bytes}}',
+        unavailable: '当前构建未打包 `@floway-dev/plugin-sdk`，请运行 `pnpm run build:plugin-sdk` 后重试',
+        toast: {
+          downloadPending: '正在下载 {{filename}}',
+          downloadSuccess: '已下载 {{filename}}',
+        },
+      },
+    },
     settings: {
       account: {
         title: '设置',
@@ -1889,6 +2024,14 @@ const zhHansCN = {
         earlyStreamResponse: {
           title: '提前响应流式 HTTP 请求',
           description: '上游超过 5 秒未响应时，提前返回 HTTP 200 SSE 与保活帧防止超时；此后发生的上游错误将通过 SSE 事件返回',
+        },
+        streamItemSerialization: {
+          title: '流式内容块串行化',
+          description: '缓冲 Anthropic Messages 和 OpenAI Responses 中交错到达的流式内容块，等前一个块结束后再发送下一个；自动模式会为已知不兼容的 SDK 自动开启',
+          options: {
+            auto: '自动',
+            always: '始终串行',
+          },
         },
         openaiResponsesPingKeepAlive: {
           title: 'OpenAI Responses SSE ping 保活',

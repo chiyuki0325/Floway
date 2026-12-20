@@ -23,7 +23,9 @@ import { createResolveCandidatesStage } from '../../../src/pipelines/common/stag
 import { runFailoverStage } from '../../../src/pipelines/common/stages/run-failover.ts';
 import {
   getCompiledDataPlane,
+  rebuildCompiledDataPlane,
   resetCompiledDataPlaneForTesting,
+  validateUpstreamPipelineForDataPlane,
 } from '../../../src/pipelines/compiled.ts';
 import {
   createTestPipelineEnv,
@@ -113,7 +115,7 @@ describe('common routing, failover, dispatch, and encoding stages', () => {
       fetchedAt: Date.now(),
       models: [
         { source: 'auto', model: makeTestUpstreamModel({ id: 'embed-1', kind: 'embedding', endpoints: { openaiEmbeddings: {} } }) },
-        { source: 'auto', model: makeTestUpstreamModel({ id: 'chat-1', kind: 'chat', endpoints: { openaiChatCompletions: {} } }) },
+        { source: 'auto', model: makeTestUpstreamModel({ id: 'chat-1', kind: 'generation', endpoints: { openaiChatCompletions: {} } }) },
       ],
     });
     const refreshed = (await env.repo.upstreams.getById('up_1'))!;
@@ -124,7 +126,7 @@ describe('common routing, failover, dispatch, and encoding stages', () => {
       GatewayServices
     >();
     const stage = createResolveCandidatesStage({
-      kind: 'chat',
+      kind: 'generation',
       missingModelError: model => protocolError(404, openaiErrorBody(`missing:${model}`, 'invalid_request_error')),
       unsupportedModelError: model => protocolError(400, openaiErrorBody(`unsupported:${model}`, 'invalid_request_error')),
     });
@@ -739,13 +741,13 @@ describe('common routing, failover, dispatch, and encoding stages', () => {
           },
           response: {
             response: required<OperationResponse<'anthropicMessagesCountTokens'>['response']>(),
-            'outbound.http.dialStartedAt': optional<number>(),
+            'outbound.dialStartedAt': optional<number>(),
           },
           execute: async req => {
             receivedBeta = req.anthropicBeta;
             return {
               response: operationOk({ status: 200, headers: [] }, { input_tokens: 42 }),
-              'outbound.http.dialStartedAt': 100,
+              'outbound.dialStartedAt': 100,
             };
           },
         })],
@@ -804,7 +806,7 @@ describe('common routing, failover, dispatch, and encoding stages', () => {
       expect(res.response.value.head).toEqual({ status: 200, headers: [] });
       expect(res.response.value.body).toEqual({ input_tokens: 42 });
     }
-    expect(res['outbound.http.dialStartedAt']).toBe(100);
+    expect(res['outbound.dialStartedAt']).toBe(100);
 
     // 2. Empty upstreamRegistry fails loud at compile time; registered kinds lacking the op return protocol 400 in-place.
     const emptyDispatchPipeline = compose({
@@ -966,5 +968,207 @@ describe('common routing, failover, dispatch, and encoding stages', () => {
     } finally {
       listSpy.mockRestore();
     }
+  });
+
+  it('rebuildCompiledDataPlane swaps the compiled snapshot atomically and preserves the previous snapshot on compile failure', () => {
+    createTestPipelineEnv();
+    const first = getCompiledDataPlane();
+    const rebuilt = rebuildCompiledDataPlane();
+    expect(rebuilt).not.toBe(first);
+    expect(getCompiledDataPlane()).toBe(rebuilt);
+
+    const listSpy = vi.spyOn(upstreamRegistry, 'list').mockImplementation(() => {
+      throw new Error('simulated broken plugin pipeline');
+    });
+    try {
+      expect(() => rebuildCompiledDataPlane()).toThrow(/simulated broken plugin pipeline/);
+      expect(getCompiledDataPlane()).toBe(rebuilt);
+    } finally {
+      listSpy.mockRestore();
+    }
+  });
+
+  it('validateUpstreamPipelineForDataPlane validates candidate pipelines against the real dispatch-upstream edge contract without mutating upstreamRegistry', () => {
+    const validPipeline = compose({
+      name: 'test:valid-embeddings',
+      spaces: [upstreamSpace, protocolOpSpaces.openaiEmbeddings],
+      request: { ...UPSTREAM_REQUEST, 'inbound.http.headers': required },
+      response: OPERATION_RESPONSE,
+      stages: [defineTerminal({
+        name: 'test:valid-embeddings-terminal',
+        response: {
+          response: required<OperationResponse<'openaiEmbeddings'>['response']>(),
+          'outbound.dialStartedAt': optional<number>(),
+        },
+        execute: () => Promise.resolve({
+          response: operationOk({ status: 200, headers: [] }, { object: 'list', data: [], model: 'm' }),
+        }),
+      })],
+    });
+
+    withUpstreamRegistrations([], () => {
+      expect(() => validateUpstreamPipelineForDataPlane('openaiEmbeddings', validPipeline)).not.toThrow();
+      expect(upstreamRegistry.list()).toEqual([]);
+    });
+
+    const extraSlotSpace = defineSpace<{ readonly nonexistentGatewaySlot: string }, Record<never, never>>();
+    const incompatiblePipeline = compose({
+      name: 'test:edge-mismatch-embeddings',
+      spaces: [upstreamSpace, protocolOpSpaces.openaiEmbeddings, extraSlotSpace],
+      request: { ...UPSTREAM_REQUEST, nonexistentGatewaySlot: required },
+      response: OPERATION_RESPONSE,
+      stages: [defineTerminal({
+        name: 'test:edge-mismatch-terminal',
+        request: { nonexistentGatewaySlot: required<string>() },
+        response: {
+          response: required<OperationResponse<'openaiEmbeddings'>['response']>(),
+          'outbound.dialStartedAt': optional<number>(),
+        },
+        execute: () => Promise.resolve({
+          response: operationOk({ status: 200, headers: [] }, { object: 'list', data: [], model: 'm' }),
+        }),
+      })],
+    });
+    expect(() => compile(incompatiblePipeline)).not.toThrow();
+    expect(() => validateUpstreamPipelineForDataPlane('openaiEmbeddings', incompatiblePipeline))
+      .toThrow(/nonexistentGatewaySlot/);
+  });
+
+  it('dispatchUpstream lazily resolves and streams dynamically activated plugin kinds via services.withUpstreamKind', async () => {
+    const env = createTestPipelineEnv();
+    const baseCustom = makeTestUpstreamRegistration('custom', {});
+
+    const lazyPlugin = makeTestUpstreamRegistration('lazy-plugin', {
+      openaiEmbeddings: compose({
+        name: 'mock:lazy-embeddings',
+        spaces: [upstreamSpace, protocolOpSpaces.openaiEmbeddings],
+        request: UPSTREAM_REQUEST,
+        response: OPERATION_RESPONSE,
+        stages: [defineTerminal({
+          name: 'mock:lazy-embeddings-terminal',
+          response: {
+            response: required<OperationResponse<'openaiEmbeddings'>['response']>(),
+            'outbound.dialStartedAt': optional<number>(),
+          },
+          execute: async () => ({
+            response: operationOk({ status: 200, headers: [] }, { object: 'list', data: [], model: 'lazy-embed' }),
+            'outbound.dialStartedAt': 123,
+          }),
+        })],
+      }),
+      openaiChatCompletions: compose({
+        name: 'mock:lazy-chat',
+        spaces: [upstreamSpace, protocolOpSpaces.openaiChatCompletions],
+        request: { ...UPSTREAM_REQUEST, 'inbound.http.headers': required },
+        response: OPERATION_RESPONSE,
+        stages: [defineTerminal({
+          name: 'mock:lazy-chat-terminal',
+          response: {
+            response: required<OperationResponse<'openaiChatCompletions'>['response']>(),
+            'outbound.dialStartedAt': optional<number>(),
+          },
+          execute: async (_req, scope) => {
+            const stream = createStream(scope, () => (async function* () {
+              yield ok({
+                id: 'lazy-1',
+                object: 'chat.completion.chunk' as const,
+                created: 1,
+                model: 'lazy-chat',
+                choices: [{ index: 0, delta: { content: 'lazy-chunk' }, finish_reason: 'stop' }],
+              });
+            })());
+            return {
+              response: operationOk({ status: 200, headers: [] }, stream),
+              'outbound.dialStartedAt': 456,
+            };
+          },
+        })],
+      }),
+    });
+
+    // Compile outer gateway pipelines BEFORE `lazy-plugin` exists in `upstreamRegistry`.
+    const compiledEmbeddings = withUpstreamRegistrations([baseCustom], () => compile(compose({
+      name: 'test:lazy-embeddings-dispatch',
+      spaces: [gatewaySpace, protocolOpSpaces.openaiEmbeddings],
+      request: { ...UPSTREAM_REQUEST, 'inbound.http.headers': required },
+      response: OPERATION_RESPONSE,
+      stages: [createDispatchUpstreamStage('openaiEmbeddings', {
+        unsupportedUpstreamError: openaiUnsupportedUpstreamError('openaiEmbeddings'),
+      })],
+    })));
+    const compiledChat = withUpstreamRegistrations([baseCustom], () => compile(compose({
+      name: 'test:lazy-chat-dispatch',
+      spaces: [gatewaySpace, protocolOpSpaces.openaiChatCompletions],
+      request: { ...UPSTREAM_REQUEST, 'inbound.http.headers': required },
+      response: OPERATION_RESPONSE,
+      stages: [createDispatchUpstreamStage('openaiChatCompletions', {
+        unsupportedUpstreamError: openaiUnsupportedUpstreamError('openaiChatCompletions'),
+      })],
+    })));
+
+    const leasedKinds: string[] = [];
+    const lazyServices: GatewayServices = {
+      ...env.services,
+      withUpstreamKind: async (kind, fn) => {
+        leasedKinds.push(kind);
+        if (kind === 'lazy-plugin') {
+          upstreamRegistry.setPluginOverlay('lazy-test-plugin', [lazyPlugin]);
+        }
+        try {
+          return await fn();
+        } finally {
+          upstreamRegistry.clearPluginOverlay('lazy-test-plugin');
+        }
+      },
+    };
+
+    const candidate = makeTestCandidate({ upstream: { id: 'up_lazy', kind: 'lazy-plugin' } });
+
+    await withUpstreamRegistrations([baseCustom], async () => {
+      // 1. Scalar response through lazy dispatch.
+      const scalarHost = createHostScope({ signal: new AbortController().signal, waitUntil: () => {} });
+      const scalarCall = scalarHost.run(compiledEmbeddings, {
+        'inbound.http.headers': [],
+        upstream: candidate.upstream,
+        model: candidate.model,
+        payload: { input: 'hi' },
+      }, lazyServices);
+      const scalarRes = await scalarCall;
+      scalarHost.cancel(scalarCall);
+      scalarHost.close();
+      expect(scalarRes.response.ok).toBe(true);
+      if (scalarRes.response.ok) {
+        expect(scalarRes.response.value.body.model).toBe('lazy-embed');
+      }
+      expect(scalarRes['outbound.dialStartedAt']).toBe(123);
+
+      // 2. Streaming response through lazy dispatch (verifies stream custody transfer).
+      const streamHost = createHostScope({ signal: new AbortController().signal, waitUntil: () => {} });
+      const streamCall = streamHost.run(compiledChat, {
+        'inbound.http.headers': [],
+        upstream: candidate.upstream,
+        model: candidate.model,
+        payload: { messages: [{ role: 'user', content: 'hi' }] },
+      }, lazyServices);
+      const streamRes = await streamCall;
+      expect(streamRes.response.ok).toBe(true);
+      const chunks: string[] = [];
+      if (streamRes.response.ok && isStream(streamRes.response.value.body)) {
+        const reader = streamHost.open(streamRes.response.value.body);
+        for await (const item of reader) {
+          if (item.ok && 'choices' in item.value && item.value.choices[0]?.delta.content) {
+            chunks.push(item.value.choices[0].delta.content);
+          }
+        }
+        reader.discard();
+      }
+      streamHost.cancel(streamCall);
+      streamHost.close();
+      expect(chunks).toEqual(['lazy-chunk']);
+      expect(streamRes['outbound.dialStartedAt']).toBe(456);
+    });
+
+    expect(leasedKinds).toEqual(['lazy-plugin', 'lazy-plugin']);
+    expect(upstreamRegistry.has('lazy-plugin')).toBe(false);
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { createDataTransferRoutes } from '../../src/data-transfer/routes.ts';
 import { exportQuery, importBody } from '../../src/schemas.ts';
-import { testUpstreamRegistry, installTestUpstreamRegistrations, upstreamRecordToFullJson } from '../test-utils/app.ts';
+import { testPluginManager, testUpstreamRegistry, installTestUpstreamRegistrations, upstreamRecordToFullJson } from '../test-utils/app.ts';
 import type { PerformanceMetricsRecord, WebSearchUsageRecord, UsageRecord } from '@floway-dev/gateway-contracts';
 import { initDumpBroker, initDumpStore } from '@floway-dev/gateway-dump';
 import { installDumpStubs } from '@floway-dev/gateway-dump/testing';
@@ -27,7 +27,7 @@ import { zValidator } from '@floway-dev/gateway-runtime';
 import { DEFAULT_WEB_SEARCH_CONFIG } from '@floway-dev/gateway-web-search/testing';
 import { assertEquals } from '@floway-dev/test-utils';
 
-const { exportData, importData } = createDataTransferRoutes(testUpstreamRegistry);
+const { exportData, importData } = createDataTransferRoutes(testUpstreamRegistry, testPluginManager);
 
 const KEY_A: ApiKey = {
   id: 'key-a',
@@ -131,12 +131,12 @@ const AZURE_MANUAL_MODELS = [
   {
     upstreamModelId: 'gpt-prod',
     publicModelId: 'gpt-public',
-    kind: 'chat' as const,
+    kind: 'generation' as const,
     endpoints: { openaiChatCompletions: {}, openaiResponses: {}, openaiEmbeddings: {} },
   },
   {
     upstreamModelId: 'deepseek-prod',
-    kind: 'chat' as const,
+    kind: 'generation' as const,
     endpoints: { openaiChatCompletions: {} },
   },
 ];
@@ -265,7 +265,7 @@ const doExport = async (app: Hono, includePerformance = false) => {
   return (await resp.json()) as Record<string, any>;
 };
 
-const doImport = async (app: Hono, mode: string, data: unknown, version: unknown = 31) => {
+const doImport = async (app: Hono, mode: string, data: unknown, version: unknown = 34) => {
   const resp = await app.request('/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -329,7 +329,7 @@ test('import rejects any version other than the current one before deleting data
   await repo.apiKeys.save(KEY_A);
   await saveUpstreamForTest(repo.upstreams, CUSTOM_UPSTREAM);
 
-  const VERSION_ERROR = 'version must be 31 — older export formats are not supported; re-export from the current deployment';
+  const VERSION_ERROR = 'version must be 34 — older export formats are not supported; re-export from the current deployment';
   const previousV25 = await doImport(app, 'replace', latestImportData(), 25);
   const previousV11 = await doImport(app, 'replace', latestImportData(), 11);
   const ancientVersion = await doImport(app, 'replace', { apiKeys: [] }, 1);
@@ -571,6 +571,18 @@ test('import rejects invalid records before clearing existing data', async () =>
     searchConfig: DEFAULT_WEB_SEARCH_CONFIG,
     siteSettings: { siteName: null },
   });
+  const invalidKind = await doImport(app, 'replace', {
+    ...EMPTY_ACCESS_TRANSFER,
+    users: [SEED_ADMIN],
+    apiKeys: [],
+    upstreams: [{ ...upstreamRecordToFullJson(CUSTOM_UPSTREAM), kind: 'Invalid_Kind!' }],
+    usage: [],
+    searchUsage: [],
+    upstreamMetrics: [],
+    performanceIncluded: false,
+    searchConfig: DEFAULT_WEB_SEARCH_CONFIG,
+    siteSettings: { siteName: null },
+  });
   const badOptions = await doImport(app, 'replace', {
     ...EMPTY_ACCESS_TRANSFER,
     users: [SEED_ADMIN],
@@ -614,6 +626,7 @@ test('import rejects invalid records before clearing existing data', async () =>
   expect(badUsage.body.error).toContain('usage');
   assertEquals(badUpstream.status, 400);
   expect(badUpstream.body.error).toContain('upstreams');
+  assertEquals(invalidKind.status, 400);
   assertEquals(badOptions.status, 400);
   expect(badOptions.body.error).toContain('option_overrides');
   assertEquals(legacyFlags.status, 400);
@@ -754,7 +767,7 @@ test('replace-mode import clears sessions before writing users', async () => {
     performanceIncluded: false,
     searchConfig: DEFAULT_WEB_SEARCH_CONFIG,
     siteSettings: { siteName: null },
-  }, 31);
+  }, 34);
 
   assertEquals(result.status, 200);
   // No public listAll on sessions; create a fresh session and check the
@@ -763,7 +776,7 @@ test('replace-mode import clears sessions before writing users', async () => {
   assertEquals(await repo.sessions.deleteByUserId(USER_BOB.id), 0);
 });
 
-test('v31 replace import refuses payload missing user 1', async () => {
+test('v34 replace import refuses payload missing user 1', async () => {
   const { app } = setup();
   const result = await doImport(app, 'replace', {
     ...EMPTY_ACCESS_TRANSFER,
@@ -776,12 +789,12 @@ test('v31 replace import refuses payload missing user 1', async () => {
     performanceIncluded: false,
     searchConfig: DEFAULT_WEB_SEARCH_CONFIG,
     siteSettings: { siteName: null },
-  }, 31);
+  }, 34);
   assertEquals(result.status, 400);
   expect(result.body.error).toContain('user 1');
 });
 
-test('a full v31 export re-imports verbatim — the export→import round trip is closed', async () => {
+test('a full v34 export re-imports verbatim — the export→import round trip is closed', async () => {
   const { app, repo } = setup();
   await repo.users.save(SEED_ADMIN);
   await repo.users.save(USER_BOB);
@@ -806,6 +819,7 @@ test('a full v31 export re-imports verbatim — the export→import round trip i
   await repo.webSearchConfig.save(config);
   await repo.clientSettings.save('global', 'global', {
     earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } },
+    streamItemSerialization: 'always',
   });
   await repo.clientSettings.save('user', String(USER_BOB.id), {
     earlyStreamResponse: { mode: 'all', value: false },
@@ -815,12 +829,12 @@ test('a full v31 export re-imports verbatim — the export→import round trip i
   });
 
   const exported = await doExport(app, true);
-  assertEquals(exported.version, 31);
+  assertEquals(exported.version, 34);
 
   // Replace-import the export's own `data`, verbatim. If the export emits any
   // shape the import parser rejects, this 400s — the round trip is the
   // invariant, so this test fails the moment the two sides drift.
-  const result = await doImport(app, 'replace', exported.data, 31);
+  const result = await doImport(app, 'replace', exported.data, 34);
   assertEquals(result.status, 200);
   assertEquals(result.body.imported, { users: 2, userPreferences: 0, groups: 0, accessRecords: 0, apiKeys: 2, upstreams: 3, proxies: 0, usage: 2, searchUsage: 2, upstreamMetrics: 0, performance: 2 });
 
@@ -836,7 +850,10 @@ test('a full v31 export re-imports verbatim — the export→import round trip i
   assertEquals((await repo.performance.listAll()).find(p => p.keyId === restoredKeyA.id && p.hour === PERFORMANCE_1.hour), { ...PERFORMANCE_1, keyId: restoredKeyA.id });
   assertEquals(await repo.webSearchConfig.get(), config);
   assertEquals(await repo.clientSettings.getEffectiveLayers(USER_BOB.id, KEY_A.id), {
-    global: { earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } } },
+    global: {
+      earlyStreamResponse: { mode: 'per-protocol', protocols: { openaiResponses: true } },
+      streamItemSerialization: 'always',
+    },
     user: { earlyStreamResponse: { mode: 'all', value: false } },
     key: { earlyStreamResponse: { mode: 'all', value: true } },
   });
@@ -893,4 +910,50 @@ test('backup restores historical upstream gauges and replaces existing metrics',
   const [restoredRecord] = await repo.upstreamMetrics.listAll();
   assertEquals(restoredRecord, record);
   assertEquals(Object.hasOwn(restoredRecord!.labels, '__proto__'), true);
+});
+
+test('export and import round-trip unregistered plugin upstreams losslessly with raw config, state, and manual_models', async () => {
+  const { app, repo } = setup();
+  await repo.users.save(SEED_ADMIN);
+  const pluginManualModels = [
+    { upstreamModelId: 'acme-chat', kind: 'generation' as const, endpoints: { openaiChatCompletions: {} } },
+  ];
+  await repo.upstreams.insert({
+    upstream: {
+      id: 'up_plugin_offline',
+      kind: 'acme-offline',
+      name: 'Acme Offline',
+      enabled: true,
+      usageRefreshIntervalMinutes: 0,
+      sortOrder: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      optionOverrides: {},
+      disabledPublicModelIds: ['hidden-1'],
+      proxyFallbackList: [],
+      modelPrefix: null,
+      hue: 120,
+      config: { baseUrl: 'https://acme.example.com', apiKey: 'sk-acme-raw' },
+      state: { refreshToken: 'rt-raw-secret', expiresAt: 1_900_000_000 },
+    },
+    manualModels: pluginManualModels,
+  });
+
+  const backup = await doExport(app);
+  const exportedUpstream = backup.data.upstreams[0] as Record<string, unknown>;
+  assertEquals(exportedUpstream.kind, 'acme-offline');
+  assertEquals('pluginUnavailable' in exportedUpstream, false);
+  assertEquals(exportedUpstream.config, { baseUrl: 'https://acme.example.com', apiKey: 'sk-acme-raw' });
+  assertEquals(exportedUpstream.state, { refreshToken: 'rt-raw-secret', expiresAt: 1_900_000_000 });
+  assertEquals(exportedUpstream.manual_models, pluginManualModels);
+
+  const restored = await doImport(app, 'replace', backup.data, backup.version);
+  assertEquals(restored.status, 200);
+  assertEquals(restored.body.imported.upstreams, 1);
+
+  const stored = await repo.upstreams.getById('up_plugin_offline');
+  assertEquals(stored?.kind, 'acme-offline');
+  assertEquals(stored?.config, { baseUrl: 'https://acme.example.com', apiKey: 'sk-acme-raw' });
+  assertEquals(stored?.state, { refreshToken: 'rt-raw-secret', expiresAt: 1_900_000_000 });
+  assertEquals(await repo.upstreamModels.listManualModels('up_plugin_offline'), pluginManualModels);
 });

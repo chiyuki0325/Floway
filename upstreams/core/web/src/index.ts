@@ -22,6 +22,10 @@ export {
   defineUpstreamWebRegistration,
   registerUpstreamWebRegistrations,
   upstreamWebRegistry,
+  type AnyUpstreamWebRegistration,
+  type UpstreamDecisionTargetSpec,
+  type UpstreamWebRegistration,
+  type UpstreamWebRegistry,
 } from './registration';
 export {
   createUpstreamApiClient,
@@ -29,10 +33,10 @@ export {
   useQuotaDisplay,
 } from './runtime';
 export {
-  CHAT_ENDPOINT_KEYS,
   endpointOptionsFor,
-  type ChatEndpointKey,
+  GENERATION_ENDPOINT_KEYS,
   type EndpointOption,
+  type GenerationEndpointKey,
   type ModelValidationField,
   type ModelValidationIssue,
   type UpstreamConfigSectionProps,

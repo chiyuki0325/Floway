@@ -43,6 +43,7 @@ import { anthropicMessagesTarget } from './target.ts';
 import { compose } from '@floway-dev/pipeline';
 import { generateAnthropicId } from '@floway-dev/protocols/anthropic-messages';
 import { protocolOpSpaces } from '@floway-dev/upstream';
+import { modelSupportsTextOutput } from '@floway-dev/upstream-shared';
 
 export { anthropicMessagesCountTokensRoute } from './count-tokens/index.ts';
 
@@ -68,9 +69,10 @@ export const anthropicMessagesRoute = defineHttpRoute(
             : event
         ),
       }),
+      createSerializeStreamItemsStage('anthropicMessages'),
       createResolveCandidatesStage({
-        kind: 'chat',
-        supports: candidate => anthropicMessagesGenerateTargetPicker.canServe(candidate.model.endpoints),
+        kind: 'generation',
+        supports: candidate => modelSupportsTextOutput(candidate.model) && anthropicMessagesGenerateTargetPicker.canServe(candidate.model.endpoints),
         missingModelError: anthropicMessagesMissingModelError,
         unsupportedModelError: anthropicMessagesUnsupportedModelError('/messages'),
       }),
@@ -84,7 +86,6 @@ export const anthropicMessagesRoute = defineHttpRoute(
         project: projectAnthropicMessagesAffinityIngress,
       }),
       stampAnthropicMessagesAffinityEgressStage,
-      createSerializeStreamItemsStage('anthropicMessages'),
       answerClaudeCodeProbeStage,
       shimAnthropicMessagesWebSearchStage,
       stripAnthropicMessagesBillingAttributionStage,

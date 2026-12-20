@@ -6,19 +6,19 @@ import {
   upstreamDefaultNameFor,
 } from '../components/upstream-editor/data';
 import { UpstreamEditorPage } from '../components/upstream-editor/page';
-import { upstreamWebRegistry } from '../upstreams';
+import { ensureUpstreamKindCreatable, preloadUpstreamKindEditor } from '../upstreams';
 import type { Route } from './+types/dashboard-providers-upstreams-new';
-import { dashboardWorkspaceHandle } from './dashboard-route-handle';
+import { dashboardWorkspaceSubpageHandle } from './dashboard-route-handle';
 import { requireDashboardAdmin } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
 import { pickDistinctHue } from '@floway-dev/web-lib';
 
-export const handle = dashboardWorkspaceHandle;
+export const handle = dashboardWorkspaceSubpageHandle('/dashboard/providers/upstreams');
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   await requireDashboardAdmin();
   const candidate = params.kind;
-  if (!upstreamWebRegistry.has(candidate)) {
+  if (!(await ensureUpstreamKindCreatable(candidate))) {
     throw redirect('/dashboard/providers/upstreams');
   }
   const kind = candidate;
@@ -27,6 +27,7 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
       api.api.upstreams.blueprint.$get({ query: { kind } })),
     loadEditorAux(),
     callApi(() => api.api.upstreams.$get()),
+    preloadUpstreamKindEditor(kind),
   ]);
   if (recordResult.error) throw new Error(recordResult.error.message);
   if (upstreamsResult.error) throw new Error(upstreamsResult.error.message);
@@ -39,7 +40,7 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
     // server does not.
     hue: pickDistinctHue(upstreamsResult.data.map(upstream => upstream.hue)),
   };
-  return { ...aux, editLevel: 'full' as const, mode: 'create' as const, record, discovered: null };
+  return { ...aux, editLevel: 'full' as const, mode: 'create' as const, origin: 'new' as const, record, discovered: null };
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;
