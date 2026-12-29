@@ -307,7 +307,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
       {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
       {singleColumn
         ? workspace
-        : <div className={`grid grid-cols-[380px_minmax(0,1fr)] ${PANE_GAP_CLASS} min-h-0 min-w-0 flex-1 max-[1050px]:grid-cols-1 max-[1050px]:flex-none`}>
+        : <div className={`grid grid-cols-[clamp(380px,35vw,400px)_minmax(0,1fr)] ${PANE_GAP_CLASS} min-h-0 min-w-0 flex-1 max-[1050px]:grid-cols-1 max-[1050px]:flex-none`}>
             <Panel className="min-h-0 min-w-0 overflow-hidden" padding="flush">
               {configSidebar}
             </Panel>
