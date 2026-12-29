@@ -154,7 +154,7 @@ const en = {
         },
         sections: {
           connection: 'Connection and authentication',
-          hue: 'Badge color',
+          nameAndBadge: 'Upstream name and badge',
           proxy: 'Proxy routing',
           apiPaths: 'API paths',
           prefix: 'Model name prefix',

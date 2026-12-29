@@ -78,31 +78,31 @@ export function UpstreamConfigSidebar({
     <div className={PANEL_INSET_CLASS}>
       <aside className="grid gap-7">
         <div className="contents">
-          <EditorSection title={t('upstreams.editor.fields.name')}>
-            <Controller
-              control={control}
-              name="name"
-              render={({ field }) => (
-                <Field
-                  validationMessage={errors.name?.message ? t(errors.name.message) : undefined}
-                  validationState={errors.name ? 'error' : 'none'}
-                >
-                  <Input
-                    aria-label={t('upstreams.editor.fields.name')}
-                    name={field.name}
-                    onBlur={field.onBlur}
-                    onChange={(_, data) => field.onChange(data.value)}
-                    ref={field.ref}
-                    readOnly={immutable}
-                    required
-                    value={field.value}
-                  />
-                </Field>
-              )}
-            />
-          </EditorSection>
-          <EditorSection inline title={t('upstreams.editor.sections.hue')}>
-            <UpstreamHueEditor kind={record.kind} readOnly={immutable} />
+          <EditorSection title={t('upstreams.editor.sections.nameAndBadge')}>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+              <Controller
+                control={control}
+                name="name"
+                render={({ field }) => (
+                  <Field
+                    validationMessage={errors.name?.message ? t(errors.name.message) : undefined}
+                    validationState={errors.name ? 'error' : 'none'}
+                  >
+                    <Input
+                      aria-label={t('upstreams.editor.fields.name')}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      onChange={(_, data) => field.onChange(data.value)}
+                      ref={field.ref}
+                      readOnly={immutable}
+                      required
+                      value={field.value}
+                    />
+                  </Field>
+                )}
+              />
+              <UpstreamHueEditor kind={record.kind} readOnly={immutable} />
+            </div>
           </EditorSection>
           <EditorSection
             title={t('upstreams.editor.sections.proxy')}

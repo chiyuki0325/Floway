@@ -151,7 +151,7 @@ const zhHansCN = {
         },
         sections: {
           connection: '连接与认证',
-          hue: '徽章颜色',
+          nameAndBadge: '上游名称和徽章',
           proxy: '代理路由',
           apiPaths: 'API 路径',
           prefix: '模型名称前缀',
