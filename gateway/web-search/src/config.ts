@@ -49,6 +49,14 @@ export const parseWebSearchConfigStrict = (input: unknown): WebSearchConfig => {
   if (!isJsonObject(input.passthroughOpenAiSearch)) {
     throw new Error('search config passthroughOpenAiSearch must be an object');
   }
+  const openai = input.openai;
+  if (openai !== undefined && (!isJsonObject(openai) || typeof openai.upstreamId !== 'string' || typeof openai.model !== 'string')) {
+    throw new Error('search config openai must contain upstreamId and model');
+  }
+  const target = openai === undefined ? undefined : { upstreamId: openai.upstreamId.trim(), model: openai.model.trim() };
+  if (input.backend === 'openai' && (!target?.upstreamId || !target.model)) {
+    throw new Error('OpenAI search requires an upstream and model');
+  }
   const passthrough = input.passthroughOpenAiSearch;
   if (typeof passthrough.enabled !== 'boolean' || typeof passthrough.upstreamId !== 'string' || typeof passthrough.model !== 'string') {
     throw new Error('search config passthroughOpenAiSearch must contain enabled, upstreamId, and model');
@@ -60,6 +68,7 @@ export const parseWebSearchConfigStrict = (input: unknown): WebSearchConfig => {
   }
   return {
     backend: input.backend,
+    ...(target ? { openai: target } : {}),
     tavily: { apiKey: input.tavily.apiKey.trim() },
     microsoftWebIq: { apiKey: input.microsoftWebIq.apiKey.trim() },
     jina: { apiKey: input.jina.apiKey.trim() },

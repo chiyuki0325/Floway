@@ -314,16 +314,20 @@ export const upstreamOptionsQuery = z.object({ view: z.enum(['key', 'view', 'all
 // --- search config ---
 
 export const webSearchConfigSchema = z.object({
-  backend: z.enum(['disabled', 'tavily', 'microsoft-web-iq', 'jina']),
+  backend: z.enum(['disabled', 'tavily', 'microsoft-web-iq', 'jina', 'openai']),
   tavily: z.object({ apiKey: z.string() }),
   microsoftWebIq: z.object({ apiKey: z.string() }),
   jina: z.object({ apiKey: z.string() }),
+  openai: z.object({ upstreamId: z.string(), model: z.string() }).optional(),
   passthroughOpenAiSearch: z.object({
     enabled: z.boolean(),
     upstreamId: z.string(),
     model: z.string(),
   }),
 }).superRefine((config, ctx) => {
+  if (config.backend === 'openai' && (!config.openai?.upstreamId.trim() || !config.openai.model.trim())) {
+    ctx.addIssue({ code: 'custom', path: ['openai'], message: 'Select an upstream and model' });
+  }
   if (!config.passthroughOpenAiSearch.enabled) return;
   if (config.passthroughOpenAiSearch.upstreamId.trim() === '') {
     ctx.addIssue({ code: 'custom', path: ['passthroughOpenAiSearch', 'upstreamId'], message: 'Select an upstream' });
