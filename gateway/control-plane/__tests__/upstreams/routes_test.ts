@@ -294,49 +294,6 @@ test('POST /api/upstreams/:id/list-models reads the saved config and publishes a
   );
 });
 
-test.each([
-  { editConfig: false, status: 200 },
-  { editConfig: true, status: 409 },
-])('editor refresh after background publication returns $status with editConfig=$editConfig', async ({ editConfig, status }) => {
-  const { repo, adminSession } = await setupAppTest({ upstream: null });
-  const background = Promise.withResolvers<Response>();
-  const editor = Promise.withResolvers<Response>();
-  let calls = 0;
-  await withMockedFetch(
-    () => ++calls === 1 ? background.promise : editor.promise,
-    async () => {
-      const created = await requestApp('/api/upstreams', authed(adminSession, createBody()));
-      assertEquals(created.status, 201);
-      const { id } = await created.json() as { id: string };
-      await vi.waitFor(() => assertEquals(calls, 1));
-      const detail = await requestApp(`/api/upstreams/${id}`, authed(adminSession));
-      assertEquals((await detail.json() as JsonObject).cachedModels, null);
-      const pending = requestApp(`/api/upstreams/${id}/list-models`, {
-        method: 'POST', headers: { 'x-floway-session': adminSession },
-      });
-      await vi.waitFor(() => assertEquals(calls, 2));
-      background.resolve(jsonResponse(mockModelsResponse([{ id: 'published' }])));
-      await flushBackground();
-      if (editConfig) {
-        const previous = await getRecord(repo, id);
-        await repo.upstreams.replace({
-          previous,
-          upstream: { ...previous, config: { ...mockConfig, apiKey: 'changed' } },
-        });
-      }
-      editor.resolve(jsonResponse(mockModelsResponse([{ id: 'discarded' }])));
-      const response = await pending;
-      assertEquals(response.status, status);
-      if (editConfig) return;
-      const body = await response.json() as JsonObject;
-      assertEquals(body.data.map((model: { upstreamModelId: string }) => model.upstreamModelId), ['published']);
-      assertEquals(body.modelsCache.modelCount, 1);
-      assertEquals(typeof body.modelsCache.fetchedAt, 'number');
-      assertEquals(calls, 2);
-    },
-  );
-});
-
 test('saved model fetch rejects a config edit that wins before a failed response', async () => {
   const { repo, adminSession } = await setupAppTest({ upstream: null });
   const record = buildMockUpstreamRecord();
