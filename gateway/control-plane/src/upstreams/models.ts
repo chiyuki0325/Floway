@@ -1,8 +1,8 @@
 import { resolveUpstreamEditLevel } from '../access-control/upstream-edit.ts';
-import { modelsCacheStatus, reshapeModelForDashboard } from './models-cache-projection.ts';
-import { isModelsRefreshConfigurationError, modelsRefreshErrorMessage, refreshModelsExplicit } from '@floway-dev/gateway-catalog';
+import { loadCachedModelsForDashboard, modelsCacheStatus, reshapeModelForDashboard } from './models-cache-projection.ts';
+import { MODEL_CATALOG_REVISION, isModelsRefreshConfigurationError, modelsRefreshErrorMessage, refreshModelsExplicit } from '@floway-dev/gateway-catalog';
 import type { PluginManager } from '@floway-dev/gateway-plugins';
-import { getRepo } from '@floway-dev/gateway-repo';
+import { getRepo, serializeStoredConfig, type StoredUpstreamRecord } from '@floway-dev/gateway-repo';
 import { type AuthedContext, gatewayRuntimeBindingsFromContext, getRuntimeLocation, userFromContext } from '@floway-dev/gateway-runtime';
 import { UpstreamModelsUnavailableError } from '@floway-dev/upstream';
 import {
@@ -14,6 +14,9 @@ const MODEL_LISTING_FAILURE_CODE = 'upstream_model_listing_failed';
 
 const malformedConfigResponse = (error: unknown): boolean =>
   error instanceof Error && /Malformed .* upstream config/.test(error.message);
+
+const savedInputs = ({ version: _version, modelsCache: _cache, ...inputs }: StoredUpstreamRecord) =>
+  serializeStoredConfig(inputs);
 
 export const createFetchSavedModels = (
   registry: UpstreamControlPlaneRegistry,
@@ -37,17 +40,38 @@ export const createFetchSavedModels = (
         const target = { upstreamId: record.id, version: record.version };
         const runtimeLocation = getRuntimeLocation(c.req.raw);
 
+        // Saving starts a background refresh. If it published first, return its
+        // stored rows, never the losing request's unpublished discovery.
+        const resolveConflict = async (current: StoredUpstreamRecord | null) => {
+          if (
+            current?.modelsCache.revision === MODEL_CATALOG_REVISION
+            && current.modelsCache.lastError === null
+            && current.modelsCache.fetchedAt !== null
+            && current.modelsCache.fetchedAt !== record.modelsCache.fetchedAt
+            && savedInputs(current) === savedInputs(record)
+          ) {
+            const [data, counts] = await Promise.all([
+              loadCachedModelsForDashboard(registry, current),
+              repo.upstreamModels.countActiveByUpstream([id]),
+            ]);
+            if (data !== null && (await repo.upstreams.getById(id))?.version === current.version) {
+              return c.json({ kind: current.kind, data, modelsCache: modelsCacheStatus(registry, current, counts.get(id) ?? null) });
+            }
+          }
+          return c.json({ error: 'Upstream changed during models refresh' }, 409);
+        };
+
         try {
           const result = await refreshModelsExplicit(target, runtimeLocation);
           if (result.kind !== 'discovered' || result.publication === 'lost-race') {
-            return c.json({ error: 'Upstream changed during models refresh' }, 409);
+            return await resolveConflict(await repo.upstreams.getById(id));
           }
           const [refreshed, counts] = await Promise.all([
             repo.upstreams.getById(id),
             repo.upstreamModels.countActiveByUpstream([id]),
           ]);
           if (refreshed?.version !== result.version) {
-            return c.json({ error: 'Upstream changed during models refresh' }, 409);
+            return await resolveConflict(refreshed);
           }
           const data = result.entries
             .filter(entry => entry.source === 'auto')
@@ -60,7 +84,7 @@ export const createFetchSavedModels = (
             repo.upstreamModels.countActiveByUpstream([id]),
           ]);
           if (afterFailure === null || afterFailure.version !== target.version) {
-            return c.json({ error: 'Upstream changed during models refresh' }, 409);
+            return await resolveConflict(afterFailure);
           }
           if (e instanceof UpstreamModelsUnavailableError) {
             return c.json({
