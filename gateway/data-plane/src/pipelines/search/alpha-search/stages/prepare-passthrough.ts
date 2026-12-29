@@ -56,9 +56,9 @@ export const prepareAlphaSearchPassthroughStage = defineStep({
     response: required<ProtocolOperationResult<'alphaSearch'>>(),
   },
   execute: async (req, scope) => {
-    const webSearchConfig = await scope.services.localWebSearch.loadConfig();
+    const target = scope.services.generalSearchTarget;
     const candidates = await resolvePassthroughCandidates(
-      webSearchConfig.passthroughOpenAiSearch,
+      target ? { ...target, enabled: true } : (await scope.services.localWebSearch.loadConfig()).passthroughOpenAiSearch,
       scope.services,
     );
     if (candidates.length === 0) {

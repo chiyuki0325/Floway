@@ -286,7 +286,7 @@ const en = {
             openaiResponsesWebSearch: {
               label: 'Web search',
               description: 'Let the upstream run `web_search` tools or run them via Floway’s search backend',
-              details: '**Native** forwards `web_search` and `web_search_preview` tools directly to the upstream.\n**Floway handled** executes web searches through Floway’s configured search backend and returns standard `web_search_call` items to the client. Non-Responses target endpoints always use **Floway handled**.',
+              details: '**Native** forwards `web_search` and `web_search_preview` tools directly to the upstream.\n**Floway handled** uses dedicated search when enabled, otherwise general search. Floway returns standard `web_search_call` items to the client. Non-Responses target endpoints always use **Floway handled**.',
               values: {
                 native: 'Native',
                 shim: 'Floway handled',
@@ -364,7 +364,7 @@ const en = {
             anthropicMessagesWebSearch: {
               label: 'Web search',
               description: 'Let the upstream run web search tools or run them via Floway’s search backend',
-              details: '**Native** forwards Anthropic Messages web search tools directly to the upstream.\n**Floway handled** executes web search tool calls through Floway’s configured search backend. Target endpoints other than Anthropic Messages always use **Floway handled**.',
+              details: '**Native** forwards Anthropic Messages web search tools directly to the upstream.\n**Floway handled** uses general search. Target endpoints other than Anthropic Messages always use **Floway handled**.',
               values: {
                 native: 'Native',
                 shim: 'Floway handled',
@@ -378,7 +378,7 @@ const en = {
             geminiGenerateContentWebSearch: {
               label: 'Google Search grounding',
               description: 'Forward `googleSearch` / `googleSearchRetrieval` tools to the upstream or execute them in Floway',
-              details: '**Native** forwards Gemini `googleSearch` and `googleSearchRetrieval` tool declarations directly to the upstream.\n**Floway handled** lowers search grounding into a function tool executed by Floway’s configured search backend and returns standard `groundingMetadata` on the response. Target endpoints other than Gemini GenerateContent always use **Floway handled**.',
+              details: '**Native** forwards Gemini `googleSearch` and `googleSearchRetrieval` tool declarations directly to the upstream.\n**Floway handled** uses general search and returns standard `groundingMetadata` on the response. Target endpoints other than Gemini GenerateContent always use **Floway handled**.',
               values: {
                 native: 'Native',
                 shim: 'Floway handled',
@@ -947,20 +947,24 @@ const en = {
     },
     search: {
       title: 'Search',
-      backendLabel: 'Backend',
-      backendHint: 'External backend for Anthropic Messages and OpenAI Responses web search tool calls',
+      general: 'General search',
+      dedicated: 'Dedicated search',
+      backendLabel: 'Search backend',
+      backendHint: 'Choose the default backend for searches run by Floway. Native upstream searches are unaffected.',
+      openaiHint: 'Floway sends only search commands and settings to this upstream. Conversation history stays out of the request.',
       backend: {
         disabled: 'Disabled',
         tavily: 'Tavily',
         microsoftWebIq: 'Microsoft Web IQ',
         jina: 'Jina',
+        openai: 'OpenAI Search',
       },
       passthrough: {
-        title: 'Passthrough OpenAI search',
-        description: 'Route /alpha/search and OpenAI Responses hosted search through a selected ChatGPT or OpenAI-compatible upstream',
+        title: 'Pass through OpenAI search',
+        description: 'Forward /alpha/search and Responses hosted searches to this upstream, including any conversation context. When off, both use general search.',
         upstream: 'Search upstream',
         model: 'Search model',
-        empty: 'Add an enabled ChatGPT or Custom upstream with a chat model to use passthrough search.',
+        empty: 'Add an enabled ChatGPT or Custom upstream with a chat model.',
       },
       unavailable: '{{id}} (unavailable)',
       getKeyLink: 'Get API key',
@@ -972,7 +976,7 @@ const en = {
           success: 'Saved search settings',
         },
       },
-      test: 'Test search',
+      test: 'Test general search',
       testResults: 'Test results',
       testBadge: {
         ok: 'OK',

@@ -30,6 +30,7 @@ import {
   OPENAI_RESPONSES_RETENTION_STEP_SECONDS,
   RETENTION_MAX_SECONDS,
   STREAM_ITEM_SERIALIZATION_VALUES,
+  WEB_SEARCH_BACKEND_NAMES,
   SUPPORTED_LANGUAGES,
   type MetricsBucketGranularity,
   tokenUsageUnattributedUserId,
@@ -314,7 +315,7 @@ export const upstreamOptionsQuery = z.object({ view: z.enum(['key', 'view', 'all
 // --- search config ---
 
 export const webSearchConfigSchema = z.object({
-  backend: z.enum(['disabled', 'tavily', 'microsoft-web-iq', 'jina', 'openai']),
+  backend: z.enum(['disabled', ...WEB_SEARCH_BACKEND_NAMES]),
   tavily: z.object({ apiKey: z.string() }),
   microsoftWebIq: z.object({ apiKey: z.string() }),
   jina: z.object({ apiKey: z.string() }),

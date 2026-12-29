@@ -282,7 +282,7 @@ const zhHansCN = {
             openaiResponsesWebSearch: {
               label: '网页搜索',
               description: '由上游原生执行 `web_search` 工具，或交由 Floway 搜索后端执行',
-              details: '**上游原生** 直接将 `web_search` 与 `web_search_preview` 工具转发给上游执行。\n**Floway 实现** 通过 Floway 配置的搜索后端执行搜索，并向客户端返回标准 `web_search_call` 事件。路由到非 OpenAI Responses 目标端点时，始终使用 **Floway 实现** 。',
+              details: '**上游原生** 直接将 `web_search` 与 `web_search_preview` 工具转发给上游执行。\n**Floway 实现** 优先使用已开启的专用搜索，否则使用通用搜索。Floway 向客户端返回标准 `web_search_call` 事件。路由到非 OpenAI Responses 目标端点时，始终使用 **Floway 实现** 。',
               values: {
                 native: '上游原生',
                 shim: 'Floway 实现',
@@ -360,7 +360,7 @@ const zhHansCN = {
             anthropicMessagesWebSearch: {
               label: '网页搜索',
               description: '由上游原生执行网页搜索工具，或交由 Floway 搜索后端执行',
-              details: '**上游原生** 直接将 Anthropic Messages 网页搜索工具转发给上游执行。\n**Floway 实现** 拦截网页搜索调用并交由 Floway 配置的搜索后端执行。路由到非 Anthropic Messages 目标端点时，始终使用 **Floway 实现** 。',
+              details: '**上游原生** 直接将 Anthropic Messages 网页搜索工具转发给上游执行。\n**Floway 实现** 使用通用搜索后端。路由到非 Anthropic Messages 目标端点时，始终使用 **Floway 实现** 。',
               values: {
                 native: '上游原生',
                 shim: 'Floway 实现',
@@ -374,7 +374,7 @@ const zhHansCN = {
             geminiGenerateContentWebSearch: {
               label: 'Google 搜索联网',
               description: '由上游原生执行 `googleSearch` / `googleSearchRetrieval` 工具，或交由 Floway 搜索后端执行',
-              details: '**上游原生** 直接将 Gemini 的 `googleSearch` 与 `googleSearchRetrieval` 工具转发给上游执行。\n**Floway 实现** 将其降级为函数工具，由 Floway 配置的搜索后端执行并在响应中附带标准 `groundingMetadata`。路由到非 Gemini GenerateContent 目标端点时，始终使用 **Floway 实现** 。',
+              details: '**上游原生** 直接将 Gemini 的 `googleSearch` 与 `googleSearchRetrieval` 工具转发给上游执行。\n**Floway 实现** 使用通用搜索后端并在响应中附带标准 `groundingMetadata`。路由到非 Gemini GenerateContent 目标端点时，始终使用 **Floway 实现** 。',
               values: {
                 native: '上游原生',
                 shim: 'Floway 实现',
@@ -939,17 +939,21 @@ const zhHansCN = {
     },
     search: {
       title: '搜索',
-      backendLabel: '后端',
-      backendHint: '处理 Anthropic Messages 与 OpenAI Responses 网页搜索工具调用的外部后端',
+      general: '通用搜索',
+      dedicated: '专用搜索',
+      backendLabel: '搜索后端',
+      backendHint: '选择 Floway 执行网页搜索时使用的默认后端。上游原生搜索不受影响。',
+      openaiHint: '使用指定上游执行通用搜索。Floway 仅发送搜索指令和设置，不发送对话历史。',
       backend: {
         disabled: '禁用',
         tavily: 'Tavily',
         microsoftWebIq: 'Microsoft Web IQ',
         jina: 'Jina',
+        openai: 'OpenAI Search',
       },
       passthrough: {
         title: '透传 OpenAI 搜索',
-        description: '将 /alpha/search 和 OpenAI Responses 托管搜索转发到指定的 ChatGPT 或 OpenAI 兼容上游',
+        description: '将 /alpha/search 和 Responses 托管搜索转发给指定上游，可能包含对话上下文。关闭后使用通用搜索。',
         upstream: '搜索上游',
         model: '搜索模型',
         empty: '请添加一个已启用且包含对话模型的 ChatGPT 或自定义上游。',
@@ -964,7 +968,7 @@ const zhHansCN = {
           success: '已保存搜索设置',
         },
       },
-      test: '测试搜索',
+      test: '测试通用搜索',
       testResults: '测试结果',
       testBadge: {
         ok: '成功',

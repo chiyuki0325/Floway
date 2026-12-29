@@ -395,10 +395,20 @@ describe('chat/anthropic-messages pipeline', () => {
     });
   });
 
-  it('executes web-search-shim via services.localWebSearch, emits pause_turn, and handles replay + shaping flags', async () => {
+  it.each(['tavily', 'openai'])('executes the %s web search backend, emits pause_turn, and handles replay + shaping flags', async backend => {
     const searchCalls: string[] = [];
     const env = createTestPipelineEnv();
-    const customServices = {
+    if (backend === 'openai') {
+      await env.repo.webSearchConfig.save({
+        backend: 'openai',
+        openai: { upstreamId: 'up_anth_1', model: 'search-model' },
+        tavily: { apiKey: '' },
+        microsoftWebIq: { apiKey: '' },
+        jina: { apiKey: '' },
+        passthroughOpenAiSearch: { enabled: true, upstreamId: 'dedicated', model: 'dedicated-model' },
+      });
+    }
+    const customServices = backend === 'openai' ? env.services : {
       ...env.services,
       localWebSearch: {
         ...env.services.localWebSearch,
@@ -427,6 +437,7 @@ describe('chat/anthropic-messages pipeline', () => {
     };
 
     await seedUpstream(env.repo, makeUpstreamRecord(), [
+      makeTestUpstreamModel({ id: 'search-model', endpoints: { openaiResponses: {} } }),
       makeTestUpstreamModel({
         id: 'claude-sonnet-4',
         endpoints: { anthropicMessages: {} },
@@ -442,6 +453,20 @@ describe('chat/anthropic-messages pipeline', () => {
     let observedUpstreamBeta: readonly string[] | undefined;
     const res = await withUpstreamHandlers({
       custom: {
+        alphaSearch: async req => {
+          expect(req.payload).not.toHaveProperty('input');
+          expect(req.payload.commands).toEqual({ search_query: [{ q: 'floway v11' }] });
+          searchCalls.push('floway v11');
+          return {
+            response: operationOk({ status: 200, headers: [] }, {
+              kind: 'json',
+              value: {
+                output: 'Model-facing output',
+                results: [{ type: 'text_result', title: 'Floway Docs', url: 'https://floway.example/docs', snippet: 'Floway documentation' }],
+              },
+            }),
+          };
+        },
         anthropicMessages: async (req, scope) => {
           observedUpstreamPayload = req.payload as AnthropicMessagesPayload;
           observedUpstreamBeta = req.anthropicBeta;
@@ -536,6 +561,10 @@ describe('chat/anthropic-messages pipeline', () => {
       usage: { server_tool_use?: { web_search_requests: number } };
       content: Array<{ type: string }>;
     };
+    expect(resultBody.content.find(b => b.type === 'web_search_tool_result')).toMatchObject({
+      content: [{ type: 'web_search_result', url: 'https://floway.example/docs', title: 'Floway Docs' }],
+    });
+    if (backend === 'openai') expect(await env.repo.webSearchUsage.listAll()).toMatchObject([{ backend: 'openai', requests: 1 }]);
     expect(resultBody.stop_reason).toBe('pause_turn');
     expect(resultBody.usage.server_tool_use?.web_search_requests).toBe(1);
     expect(resultBody.content.some(b => b.type === 'server_tool_use')).toBe(true);

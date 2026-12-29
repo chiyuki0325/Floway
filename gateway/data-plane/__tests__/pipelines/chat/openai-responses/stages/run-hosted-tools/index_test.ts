@@ -230,9 +230,14 @@ describe('OpenAI Responses hosted-tools ReAct loop and sub-request boundaries', 
     expect(completed.response.usage.output_tokens).toBe(17);
   });
 
-  it('dispatches web_search passthrough via producer.run(alphaSearch) with subRequestServices (dump === null)', async () => {
+  it.each([true, false])('dispatches OpenAI search with dedicated routing enabled=%s and isolates sub-request dumps', async dedicated => {
     const env = createTestPipelineEnv();
-    await env.repo.webSearchConfig.save(makeWebSearchConfig(true));
+    await env.repo.webSearchConfig.save({
+      ...makeWebSearchConfig(dedicated),
+      backend: 'openai',
+      openai: { upstreamId: 'up_test_1', model: dedicated ? 'unused' : 'gpt-alpha' },
+    });
+    const hit = { type: 'text_result', url: 'https://alpha.test', title: 'Alpha', snippet: 'Hit', ref_id: 'turn0search0' };
     await seedUpstreamModel(env.repo, {
       model: {
         id: 'gpt-alpha',
@@ -266,10 +271,11 @@ describe('OpenAI Responses hosted-tools ReAct loop and sub-request boundaries', 
           },
         };
       },
-      onAlphaSearch: async (_req, scope) => {
+      onAlphaSearch: async (req, scope) => {
+        expect('input' in req.payload).toBe(dedicated);
         observedSubRequestDumps.push(scope.services.dump);
         return {
-          response: operationOk({ status: 200, headers: [['content-type', 'application/json']] }, { kind: 'json', value: { output: 'Alpha Hit: https://alpha.test' } }),
+          response: operationOk({ status: 200, headers: [['content-type', 'application/json']] }, { kind: 'json', value: { output: 'Alpha Hit: https://alpha.test', results: [hit] } }),
         };
       },
     }, async () => await invokeHttpEntry(getCompiledDataPlane().httpRoutes.openaiResponses, env, {
@@ -278,13 +284,16 @@ describe('OpenAI Responses hosted-tools ReAct loop and sub-request boundaries', 
         stream: false,
         tools: [{ type: 'web_search' }],
         input: 'Search via alpha',
+        include: ['web_search_call.results'],
       },
     }));
 
     expect(response.status, bodyText).toBe(200);
     expect(observedSubRequestDumps).toEqual([null]);
     const parsed = JSON.parse(bodyText) as { output: { type: string }[] };
-    expect(parsed.output.some(i => i.type === 'web_search_call')).toBe(true);
+    const search = parsed.output.find(i => i.type === 'web_search_call');
+    expect(search).toMatchObject({ results: [{ url: hit.url, title: hit.title, snippet: hit.snippet }] });
+    if (dedicated) expect(search).toMatchObject({ results: [hit] });
   });
 
   it('dispatches image_generation via producer.run(imageGenerations) with subRequestServices (dump === null) and folds output into round 2', async () => {

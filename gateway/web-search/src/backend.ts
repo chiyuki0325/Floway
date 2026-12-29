@@ -10,21 +10,22 @@ const toPreviewText = (content: Array<{ type: 'text'; text: string }>): string =
     .join('\n')
     .slice(0, 280);
 
-// Per-backend lookup: pulls the credential out of the config slot for
-// that backend and constructs the impl. Keeps `resolveConfiguredWeb...`
-// data-driven so adding a fourth backend is one entry, not another
-// if-branch.
-const BACKEND_FACTORIES: { [N in WebSearchBackendName]: (config: WebSearchConfig) => { apiKey: string; build: (apiKey: string) => WebSearchBackend } } = {
+// API-key backends can be reused across turns. Alpha Search runs in the caller’s pipeline scope.
+const BACKEND_FACTORIES: { [N in Exclude<WebSearchBackendName, 'openai'>]: (config: WebSearchConfig) => { apiKey: string; build: (apiKey: string) => WebSearchBackend } } = {
   tavily: config => ({ apiKey: config.tavily.apiKey, build: createTavilyWebSearchBackend }),
   'microsoft-web-iq': config => ({ apiKey: config.microsoftWebIq.apiKey, build: createMicrosoftWebIqWebSearchBackend }),
   jina: config => ({ apiKey: config.jina.apiKey, build: createJinaWebSearchBackend }),
 };
 
-export const resolveConfiguredWebSearchBackend = (config: WebSearchConfig): ConfiguredWebSearchBackend => {
+export const resolveConfiguredWebSearchBackend = (config: WebSearchConfig, openai?: WebSearchBackend): ConfiguredWebSearchBackend => {
   if (config.backend === 'disabled') {
     return { type: 'disabled' };
   }
 
+  if (config.backend === 'openai') {
+    if (!openai) throw new Error('OpenAI search requires a scoped Alpha Search executor.');
+    return { type: 'enabled', backend: 'openai', impl: openai };
+  }
   const factory = BACKEND_FACTORIES[config.backend](config);
   if (!factory.apiKey) {
     return { type: 'missing-credential', backend: config.backend };
@@ -37,8 +38,8 @@ export const resolveConfiguredWebSearchBackend = (config: WebSearchConfig): Conf
   };
 };
 
-export const testWebSearchConfigConnection = async (config: WebSearchConfig): Promise<WebSearchConfigConnectionTestResult> => {
-  const resolved = resolveConfiguredWebSearchBackend(config);
+export const testWebSearchConfigConnection = async (config: WebSearchConfig, openai?: WebSearchBackend): Promise<WebSearchConfigConnectionTestResult> => {
+  const resolved = resolveConfiguredWebSearchBackend(config, openai);
 
   if (resolved.type === 'disabled') {
     return {

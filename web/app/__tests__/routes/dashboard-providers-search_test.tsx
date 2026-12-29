@@ -63,7 +63,7 @@ const pressTest = async (respond: () => Response) => {
   ], { initialEntries: ['/'] });
 
   await act(async () => { renderInApp(<RouterProvider router={router} />); });
-  await act(async () => { screen.getByRole('button', { name: 'Test search' }).click(); });
+  await act(async () => { screen.getByRole('button', { name: i18n.t('search.test') }).click(); });
 };
 
 describe('what a failed search test says', () => {
@@ -76,6 +76,9 @@ describe('what a failed search test says', () => {
     }, { status: 400 }));
 
     expect(screen.getByRole('heading', { level: 1, name: i18n.t('search.title') })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: i18n.t('search.general') })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: i18n.t('search.dedicated') })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: i18n.t('search.passthrough.title') })).toBeTruthy();
     expect(screen.getByLabelText(i18n.t('search.apiKeyLabel')).getAttribute('placeholder')).toBeNull();
     expect(screen.getByText('unauthorized')).toBeTruthy();
     expect(screen.getByText('Invalid API key.')).toBeTruthy();

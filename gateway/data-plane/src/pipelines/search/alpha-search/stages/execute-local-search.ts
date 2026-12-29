@@ -2,6 +2,7 @@ import type {
   GatewayCoreOutput,
   GatewayServices,
 } from '../../../common/index.ts';
+import { openAIBackendFor } from '../backend.ts';
 import {
   assertLocalWebSearchSupport,
   executeOperationToText,
@@ -82,6 +83,7 @@ export const executeLocalAlphaSearchStage = defineTerminal({
     const responseLength = body.commands?.response_length;
     const session = scope.services.localWebSearch.createSession({
       ...(isSearchResponseLength(responseLength) ? { responseLength } : {}),
+      openai: target => openAIBackendFor(scope, target),
       filters: filtersFromSettings(body.settings),
       apiKeyId: scope.services.auth.apiKey.id,
       includeSearchActionSources: false,

@@ -1,3 +1,4 @@
+export { createOpenAIWebSearchBackend, isAlphaSearchResult, type RunAlphaSearch } from './backends/openai.ts';
 export { testWebSearchConfigConnection } from './backend.ts';
 export {
   loadWebSearchConfig,

@@ -70,7 +70,10 @@ export const shimAnthropicMessagesWebSearchStage = defineStep({
 
     let activeBackend: ActiveAnthropicMessagesWebSearchBackend | undefined;
     if (prepared.state.mode === 'active') {
-      const configured = await scope.services.localWebSearch.resolveBackend();
+      const config = await scope.services.localWebSearch.loadConfig();
+      const configured = config.backend === 'openai' && config.openai
+        ? { type: 'enabled' as const, backend: config.backend, impl: { target: config.openai } }
+        : await scope.services.localWebSearch.resolveBackend();
       if (configured.type !== 'enabled') {
         const message = configured.type === 'disabled'
           ? 'Native Anthropic Messages web search requires an enabled search backend.'

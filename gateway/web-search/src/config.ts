@@ -50,10 +50,13 @@ export const parseWebSearchConfigStrict = (input: unknown): WebSearchConfig => {
     throw new Error('search config passthroughOpenAiSearch must be an object');
   }
   const openai = input.openai;
-  if (openai !== undefined && (!isJsonObject(openai) || typeof openai.upstreamId !== 'string' || typeof openai.model !== 'string')) {
-    throw new Error('search config openai must contain upstreamId and model');
+  let target: WebSearchConfig['openai'];
+  if (openai !== undefined) {
+    if (!isJsonObject(openai) || typeof openai.upstreamId !== 'string' || typeof openai.model !== 'string') {
+      throw new Error('search config openai must contain upstreamId and model');
+    }
+    target = { upstreamId: openai.upstreamId.trim(), model: openai.model.trim() };
   }
-  const target = openai === undefined ? undefined : { upstreamId: openai.upstreamId.trim(), model: openai.model.trim() };
   if (input.backend === 'openai' && (!target?.upstreamId || !target.model)) {
     throw new Error('OpenAI search requires an upstream and model');
   }

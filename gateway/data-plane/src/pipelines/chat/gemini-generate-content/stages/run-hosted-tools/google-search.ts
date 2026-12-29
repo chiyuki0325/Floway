@@ -3,6 +3,7 @@ import {
   type ExternalImageFetcher,
   type GatewayServices,
 } from '../../../../common/index.ts';
+import { resolveSearchBackend } from '../../../../search/alpha-search/backend.ts';
 import type {
   HostedToolDispatchSpec,
   HostedToolRegistration,
@@ -451,7 +452,7 @@ const createSearchDispatcher = (options: {
 
   const run = settleHostedToolExecution(
     async () => {
-      const configured = await producer.services.localWebSearch.resolveBackend();
+      const configured = await resolveSearchBackend(producer);
       if (configured.type === 'enabled') {
         const outcome = await options.executeEnabled({
           queries,

@@ -1,4 +1,5 @@
-import { protocolError } from '../../../common/index.ts';
+import { protocolError, type GatewayServices } from '../../../common/index.ts';
+import { openAIBackendFor } from '../../../search/alpha-search/backend.ts';
 import { decodeBase64UrlJson, encodeBase64UrlJson } from '../../common/lib/base64url-json.ts';
 import type {
   LocalWebSearchService,
@@ -91,7 +92,7 @@ interface ReplayAwareAnthropicMessagesWebSearchShimState {
 
 export interface ActiveAnthropicMessagesWebSearchBackend {
   readonly backendName: WebSearchBackendName;
-  readonly impl: WebSearchBackend;
+  readonly impl: WebSearchBackend | { target: { upstreamId: string; model: string } };
   readonly apiKeyId: string;
   readonly search: LocalWebSearchService['search'];
 }
@@ -629,6 +630,7 @@ const runWebSearchStopHandler = async function* (
   shimState: ShimStreamingState,
   state: Extract<AnthropicMessagesWebSearchShimState, { mode: 'active' }>,
   backend: ActiveAnthropicMessagesWebSearchBackend,
+  producer: StageScope<GatewayServices>,
 ): AsyncGenerator<Result<AnthropicMessagesStreamEventEx, OperationStreamError>> {
   const parsedInput = (() => {
     if (block.inputJson === '') return null;
@@ -672,7 +674,7 @@ const runWebSearchStopHandler = async function* (
         ...(state.userLocation !== undefined ? { userLocation: state.userLocation } : {}),
       };
       const backendResult = await backend.search({
-        backend: backend.impl,
+        backend: 'target' in backend.impl ? openAIBackendFor(producer, backend.impl.target) : backend.impl,
         backendName: backend.backendName,
         keyId: backend.apiKeyId,
         request,
@@ -697,8 +699,8 @@ const runWebSearchStopHandler = async function* (
   shimState.downstreamIndexOffset += 1;
 };
 
-export const rewriteAnthropicMessagesWebSearchStreamToNative = <S>(
-  scope: StageScope<S>,
+export const rewriteAnthropicMessagesWebSearchStreamToNative = (
+  scope: StageScope<GatewayServices>,
   source: Stream<AnthropicMessagesStreamEventEx, OperationStreamError>,
   state: Exclude<AnthropicMessagesWebSearchShimState, { mode: 'inactive' }>,
   backend?: ActiveAnthropicMessagesWebSearchBackend,
@@ -805,7 +807,7 @@ export const rewriteAnthropicMessagesWebSearchStreamToNative = <S>(
           if (state.mode !== 'active') {
             throw new Error('web-search shim entered intercept path without active state.');
           }
-          yield* runWebSearchStopHandler(activeBlock, shimState, state, backend!);
+          yield* runWebSearchStopHandler(activeBlock, shimState, state, backend!, producer);
           activeBlocks.delete(eventIndex);
           activeWebSearchIndex = undefined;
           const resume = deferredEvents;

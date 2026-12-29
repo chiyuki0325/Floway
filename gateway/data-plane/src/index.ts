@@ -1,3 +1,4 @@
+export { previewOpenAISearch } from './hosts/search-preview.ts';
 export {
   getCompiledUpstreamBranch,
   rebuildCompiledDataPlane,

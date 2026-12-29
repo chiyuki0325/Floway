@@ -1,3 +1,4 @@
+import { resolveSearchBackend } from '../../../../search/alpha-search/backend.ts';
 import type { HostedToolRegistration } from './index.ts';
 import {
   buildHostedToolExecutionResult,
@@ -269,7 +270,7 @@ export const urlContextHostedTool: HostedToolRegistration = ({ payload, model, t
 
           const run = settleHostedToolExecution(
             async () => {
-              const configured = await producer.services.localWebSearch.resolveBackend();
+              const configured = await resolveSearchBackend(producer);
               if (configured.type === 'enabled') {
                 const fetched = await producer.services.localWebSearch.fetchPage({
                   backend: configured.impl,

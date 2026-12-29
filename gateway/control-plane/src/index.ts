@@ -4,6 +4,7 @@ import { logger } from 'hono/logger';
 
 import { AGENT_SETUP_ROUTE_PATH, agentSetupPublicRoutes } from './agent-setup.ts';
 import { controlPlaneOnError, createControlPlaneRoutes } from './routes.ts';
+import type { PreviewOpenAISearch } from './search-config/routes.ts';
 import type { PluginManager } from '@floway-dev/gateway-plugins';
 import type { AuthVars } from '@floway-dev/gateway-runtime';
 import type {
@@ -19,6 +20,7 @@ export { createUpstreamBlueprintBase } from './upstreams/serialize.ts';
 export const createControlPlaneApp = <const Registrations extends readonly AnyUpstreamControlPlaneRegistration[]>(
   registry: UpstreamControlPlaneRegistry<Registrations>,
   pluginManager: PluginManager,
+  preview?: PreviewOpenAISearch,
 ) =>
   new Hono<{ Variables: AuthVars }>()
     .onError(controlPlaneOnError)
@@ -45,4 +47,4 @@ export const createControlPlaneApp = <const Registrations extends readonly AnyUp
     .route(AGENT_SETUP_ROUTE_PATH, agentSetupPublicRoutes)
     .use('*', logger())
     .use('*', cors())
-    .route('/', createControlPlaneRoutes(registry, pluginManager));
+    .route('/', createControlPlaneRoutes(registry, pluginManager, preview));

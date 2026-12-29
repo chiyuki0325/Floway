@@ -1,6 +1,7 @@
 import { isEqual } from 'es-toolkit';
 
 import { getCompiledDataPlane } from '../../../../compiled.ts';
+import { resolveSearchBackend } from '../../../../search/alpha-search/backend.ts';
 import { openaiResponsesTargetPicker } from '../../lib/shape.ts';
 import type {
   HostedToolHistoryExpansion,
@@ -11,6 +12,7 @@ import type {
 } from './index.ts';
 import { shortId } from '@floway-dev/gateway-runtime';
 import {
+  isAlphaSearchResult,
   normalizeDomainEntry, truncatePreservingCodePoints,
   actionSearchQueries,
   assertLocalWebSearchSupport,
@@ -565,9 +567,11 @@ const executeAlphaSearchViaSubRequest = async (args: {
     kind: 'ok',
     ir: {
       action,
-      results: output === ''
-        ? []
-        : [{ type: 'text_result', url: '', title: 'OpenAI search output', snippet: output }],
+      results: Array.isArray(bodyValue.value.results) && bodyValue.value.results.every(isAlphaSearchResult)
+        ? bodyValue.value.results
+        : output === ''
+          ? []
+          : [{ type: 'text_result', url: '', title: 'OpenAI search output', snippet: output }],
       outputText: output,
     },
   };
@@ -778,6 +782,7 @@ export const webSearchHostedTool: HostedToolRegistration = async ({ payload, mod
   const includeSearchActionSources = includeArray.includes('web_search_call.action.sources');
   const hosted = tools.filter(isHostedWebSearchTool).at(-1);
   const settings = alphaSearchSettingsFromHosted(hosted);
+  const generalOpenAI = webSearchConfig.backend === 'openai';
   const passthroughAlpha = webSearchConfig.passthroughOpenAiSearch.enabled;
   const sessionId = crypto.randomUUID();
 
@@ -810,7 +815,9 @@ export const webSearchHostedTool: HostedToolRegistration = async ({ payload, mod
                 parsed: parseWebSearchOperations(intercepted.parsedArguments),
                 commands,
                 toolName: intercepted.functionCall.name,
-                session: localSession,
+                session: generalOpenAI
+                  ? { ...localSession, getBackend: () => resolveSearchBackend(producerCtx.producer) }
+                  : localSession,
                 loopState,
                 responseLength,
                 passthroughAlpha,

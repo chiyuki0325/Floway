@@ -82,6 +82,7 @@ export interface GatewayServices extends UpstreamServices {
   readonly dump: DumpAccumulator | null;
   readonly evictMismatchedOutboundWebSocket?: (target: OutboundWebSocketDispatchTarget) => Promise<void>;
   readonly externalResourceFetcher: ExternalResourceFetcher;
+  readonly generalSearchTarget?: { upstreamId: string; model: string };
   readonly localWebSearch: LocalWebSearchService;
   readonly withUpstreamKind?: <T>(kind: string, fn: () => Promise<T>) => Promise<T>;
   readonly subRequestServices: () => GatewayServices;

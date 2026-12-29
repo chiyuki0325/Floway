@@ -18,7 +18,7 @@ import { performanceOverview } from './performance/routes.ts';
 import { createPluginRoutes, createPluginSdkRoutes, PLUGINS_API_BASE_PATH } from './plugins/routes.ts';
 import { createProxy, deleteProxy, listAllBackoffs, listProxies, listProxyBackoffs, listProxyOptions, resetProxyBackoffs, testProxy, updateProxy } from './proxies/routes.ts';
 import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
-import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute } from './search-config/routes.ts';
+import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute, type PreviewOpenAISearch } from './search-config/routes.ts';
 import { webSearchUsage } from './search-usage/routes.ts';
 import { saveUpstream } from './shared/save-upstreams.ts';
 import { getSiteSettings, putSiteSettings } from './site-settings/routes.ts';
@@ -180,6 +180,7 @@ const createDynamicUpstreamActionRoutes = <Registrations extends readonly AnyUps
 export const createControlPlaneRoutes = <const Registrations extends readonly AnyUpstreamControlPlaneRegistration[]>(
   registry: UpstreamControlPlaneRegistry<Registrations>,
   pluginManager: PluginManager,
+  preview?: PreviewOpenAISearch,
 ) => {
   const dynamicCreateUpstreamBodyValidator = validator(
     'json',
@@ -321,7 +322,7 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
       .put('/client-settings/global', zValidator('json', clientSettingsOverridesBody), putGlobalClientSettings)
       .get('/search-config', getWebSearchConfigRoute)
       .put('/search-config', zValidator('json', webSearchConfigSchema), putWebSearchConfigRoute)
-      .post('/search-config/test', zValidator('json', webSearchConfigSchema), testWebSearchConfigRoute)
+      .post('/search-config/test', zValidator('json', webSearchConfigSchema), testWebSearchConfigRoute(preview))
       .get('/export', zValidator('query', exportQuery), exportData)
       .post('/import', zValidator('json', importBody), importData));
 };

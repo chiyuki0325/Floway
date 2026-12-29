@@ -55,3 +55,18 @@ test('current SQL schema round-trips Microsoft Web IQ configuration', async () =
   await repo.webSearchConfig.save(config);
   assertEquals(await loadWebSearchConfig(), config);
 });
+
+test('OpenAI general search and dedicated routing persist independent targets', async () => {
+  const repo = new SqlRepo(await createSqliteTestDb());
+  const config: WebSearchConfig = {
+    ...DEFAULT_WEB_SEARCH_CONFIG,
+    backend: 'openai',
+    openai: { upstreamId: 'general', model: 'one' },
+    passthroughOpenAiSearch: { enabled: true, upstreamId: 'dedicated', model: 'two' },
+  };
+  assertThrows(() => parseWebSearchConfigStrict({ ...config, openai: undefined }), Error);
+  await repo.webSearchConfig.save(config);
+  assertEquals(await loadWebSearchConfig(repo), config);
+  await repo.webSearchUsage.record({ backend: 'openai', keyId: 'key', action: 'search', hour: '2026-03-15T10', requests: 1 });
+  assertEquals((await repo.webSearchUsage.listAll())[0]?.backend, 'openai');
+});

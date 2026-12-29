@@ -16,9 +16,11 @@ import type {
 } from './types.ts';
 import type { Repo } from '@floway-dev/gateway-repo';
 
+type OpenAISearchFactory = (target: NonNullable<WebSearchConfig['openai']>) => WebSearchBackend;
+
 export interface LocalWebSearchService {
   loadConfig(): Promise<WebSearchConfig>;
-  resolveBackend(): Promise<ConfiguredWebSearchBackend>;
+  resolveBackend(openai?: OpenAISearchFactory): Promise<ConfiguredWebSearchBackend>;
   search(opts: {
     readonly backend: WebSearchBackend;
     readonly backendName: WebSearchBackendName;
@@ -38,6 +40,7 @@ export interface LocalWebSearchService {
     readonly request: WebSearchFetchPageRequest;
   }): Promise<WebSearchFetchPageResult>;
   createSession(opts: {
+    readonly openai?: OpenAISearchFactory;
     readonly apiKeyId: string;
     readonly filters: WebSearchFilters;
     readonly includeSearchActionSources: boolean;
@@ -50,14 +53,13 @@ export interface CreateLocalWebSearchServiceOptions {
   readonly repo: Repo;
 }
 
-// Per-request local web-search service running Tavily/Jina/Microsoft Web IQ
-// against explicit per-request `repo` bindings, memoizing config/backend
-// resolution across rounds within the run.
+// Cache API-key backends across rounds. OpenAI sub-requests must always use
+// the current producer's cancellation scope and access grants.
 export const createLocalWebSearchService = ({
   repo,
 }: CreateLocalWebSearchServiceOptions): LocalWebSearchService => {
   let configPromise: Promise<WebSearchConfig> | null = null;
-  let backendPromise: Promise<ConfiguredWebSearchBackend> | null = null;
+  let cachedBackend: ConfiguredWebSearchBackend | null = null;
 
   const loadConfig = (): Promise<WebSearchConfig> => {
     if (configPromise !== null) return configPromise;
@@ -68,13 +70,15 @@ export const createLocalWebSearchService = ({
     return configPromise;
   };
 
-  const resolveBackend = (): Promise<ConfiguredWebSearchBackend> => {
-    if (backendPromise !== null) return backendPromise;
-    backendPromise = loadConfig().then(resolveConfiguredWebSearchBackend, error => {
-      backendPromise = null;
-      throw error;
-    });
-    return backendPromise;
+  const resolveBackend = async (openai?: OpenAISearchFactory): Promise<ConfiguredWebSearchBackend> => {
+    if (cachedBackend !== null) return cachedBackend;
+    const config = await loadConfig();
+    if (config.backend === 'openai') {
+      if (!config.openai || !openai) throw new Error('OpenAI search requires a scoped executor and target.');
+      return resolveConfiguredWebSearchBackend(config, openai(config.openai));
+    }
+    cachedBackend ??= resolveConfiguredWebSearchBackend(config);
+    return cachedBackend;
   };
 
   const service: LocalWebSearchService = {
@@ -90,7 +94,7 @@ export const createLocalWebSearchService = ({
       ...(opts.responseLength !== undefined ? { responseLength: opts.responseLength } : {}),
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
       pageCache: new Map(),
-      getBackend: resolveBackend,
+      getBackend: () => resolveBackend(opts.openai),
       repo,
     }),
   };

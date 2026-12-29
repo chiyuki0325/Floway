@@ -16,7 +16,7 @@ import {
   type OpenAIAlphaSearchContextSize,
   type OpenAIAlphaSearchResponseLength,
 } from '@floway-dev/protocols/openai-alpha-search';
-import type { OpenAIResponsesWebSearchAction, OpenAIResponsesWebSearchTextResult } from '@floway-dev/protocols/openai-responses';
+import type { OpenAIResponsesWebSearchAction, OpenAIResponsesWebSearchResult, OpenAIResponsesWebSearchTextResult } from '@floway-dev/protocols/openai-responses';
 
 // Search-context-size → result-count mapping. Approximates the ~40 results
 // native hosted web_search returns regardless of search_context_size;
@@ -355,7 +355,7 @@ export interface WebSearchExecutionSession {
 // live on the caller's slot, not in here.
 export interface WebSearchCallIR {
   action: OpenAIResponsesWebSearchAction;
-  results: OpenAIResponsesWebSearchTextResult[];
+  results: OpenAIResponsesWebSearchResult[];
   outputText?: string;
 }
 
@@ -497,7 +497,7 @@ const renderOperationOutputText = (action: OpenAIResponsesWebSearchAction, resul
 };
 
 export const renderWebSearchCallOutput = (ir: WebSearchCallIR): string =>
-  ir.outputText ?? renderOperationOutputText(ir.action, ir.results);
+  ir.outputText ?? renderOperationOutputText(ir.action, ir.results.filter(result => result.type === 'text_result'));
 
 // ── Domain filtering ──
 
