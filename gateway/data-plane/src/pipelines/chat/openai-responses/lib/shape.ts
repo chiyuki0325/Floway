@@ -2,8 +2,12 @@ import { chatTargetPicker } from '../../common/index.ts';
 import { isTextValueNonEmpty, type TextValue } from '@floway-dev/json-shared';
 import {
   collectOpenAIResponsesTools,
+  mapOpenAIResponsesTools,
+  WEB_SEARCH_HOSTED_TYPE_NAMES,
   type CanonicalOpenAIResponsesInputItem,
   type CanonicalOpenAIResponsesPayload,
+  type OpenAIResponsesTool,
+  type OpenAIResponsesToolChoice,
 } from '@floway-dev/protocols/openai-responses';
 import type { UpstreamOptionValues } from '@floway-dev/upstream';
 
@@ -129,12 +133,59 @@ export const stripOpenAIResponsesPromptCacheKey = <TText extends TextValue = str
   return restPayload;
 };
 
+// https://api-docs.deepseek.com/zh-cn/guides/web_tools#declare-tools
+const DEEPSEEK_SEARCH = 'deepseek_web_search';
+const hostedSearchTypes: ReadonlySet<string> = new Set(WEB_SEARCH_HOSTED_TYPE_NAMES);
+
+// DeepSeek rejects user_location. Preserve other search constraints and
+// unknown wire fields. A forced choice must still reach upstream for validation.
+// https://api-docs.deepseek.com/zh-cn/api/create-response
+const deepSeekSearchDeclaration = (tool: Record<string, unknown>): Record<string, unknown> => {
+  if (typeof tool.type !== 'string' || !hostedSearchTypes.has(tool.type)) return tool;
+  const { user_location: _location, ...rest } = tool;
+  return { ...rest, type: DEEPSEEK_SEARCH };
+};
+
+const deepSeekSearchChoice = (choice: OpenAIResponsesToolChoice): OpenAIResponsesToolChoice => {
+  if (typeof choice === 'string') return choice;
+  if (choice.type === 'allowed_tools') return { ...choice, tools: choice.tools.map(deepSeekSearchDeclaration) };
+  return deepSeekSearchDeclaration(choice) as OpenAIResponsesToolChoice;
+};
+
+// DeepSeek expects queries on replay even for single-query searches.
+// https://api-docs.deepseek.com/zh-cn/api/create-response
+const normalizeDeepSeekSearchHistory = <TText extends TextValue>(
+  payload: CanonicalOpenAIResponsesPayload<TText>,
+): CanonicalOpenAIResponsesPayload<TText> => {
+  if (!payload.input.some(item => item.type === 'web_search_call')) return payload;
+  const input = payload.input.map(item => {
+    if (item.type !== 'web_search_call' || item.action?.type !== 'search') return item;
+    const { query, queries } = item.action;
+    if (queries != null || typeof query !== 'string') return item;
+    return { ...item, action: { ...item.action, queries: [query] } };
+  });
+  return { ...payload, input };
+};
+
+const isDeepSeekSearch = ({ type }: { type: string }) => type === DEEPSEEK_SEARCH || hostedSearchTypes.has(type);
+
 // https://api-docs.deepseek.com/zh-cn/guides/thinking_mode
 export const normalizeOpenAIResponsesVendorDeepSeek = <TText extends TextValue = string>(
   payload: CanonicalOpenAIResponsesPayload<TText>,
   options: UpstreamOptionValues,
 ): CanonicalOpenAIResponsesPayload<TText> => {
   if (options.vendorDialect !== 'deepseek') return payload;
+  if (options.openaiResponsesWebSearch === 'native') {
+    payload = normalizeDeepSeekSearchHistory(payload);
+    if (collectOpenAIResponsesTools(payload).some(isDeepSeekSearch)) {
+      // Responses search honors reasoning.effort directly. Converting none to
+      // thinking.disabled alone would unintentionally enable deep search.
+      // https://api-docs.deepseek.com/zh-cn/guides/web_tools#search-while-thinking
+      const mapped = mapOpenAIResponsesTools(payload, <T extends TextValue>(tool: OpenAIResponsesTool<T>) =>
+        deepSeekSearchDeclaration(tool) as OpenAIResponsesTool<T>);
+      return payload.tool_choice == null ? mapped : { ...mapped, tool_choice: deepSeekSearchChoice(payload.tool_choice) };
+    }
+  }
   if (payload.reasoning?.effort !== 'none') return payload;
   const { reasoning: _stripped, ...restPayload } = payload;
   const next = { ...restPayload, thinking: { type: 'disabled' } };
